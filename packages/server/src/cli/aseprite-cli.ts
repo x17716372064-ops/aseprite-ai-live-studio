@@ -56,6 +56,7 @@ export async function runHeadlessBatch(params: {
   openLiveFilenames: string[];
   extraArgs?: string[];
   scriptPath?: string;
+  skipSaveAs?: boolean;
   timeoutMs?: number;
 }): Promise<{
   ok: boolean;
@@ -102,7 +103,7 @@ export async function runHeadlessBatch(params: {
   const args = ["-b", params.inputFile];
   if (params.extraArgs?.length) args.push(...params.extraArgs);
   if (params.scriptPath) args.push("--script", params.scriptPath);
-  args.push("--save-as", tmpOut);
+  if (!params.skipSaveAs) args.push("--save-as", tmpOut);
 
   const t0 = Date.now();
   const proc = await new Promise<{ code: number | null; stderr: string }>((resolve) => {
@@ -143,6 +144,17 @@ export async function runHeadlessBatch(params: {
     return {
       ok: false,
       error: { code: "CLI_STDERR_ERROR", message: proc.stderr.trim() },
+    };
+  }
+
+  if (params.skipSaveAs) {
+    return {
+      ok: true,
+      result: {
+        outputFile: params.outputFile,
+        bytes: fs.existsSync(params.outputFile) ? fs.statSync(params.outputFile).size : 0,
+        elapsedMs: Date.now() - t0,
+      },
     };
   }
 

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { callBridge, ensureBridgeDaemon, formatToolResult } from "./bridge-client.js";
 import { atomicCopyAndVerify, runHeadlessBatch } from "./cli/aseprite-cli.js";
 import { writeGodotSpriteFrames, writeUnityMeta } from "./cli/exporters.js";
+import { getRuntimeDir } from "./session.js";
 
 const server = new McpServer({
   name: "aseprite-ai-live-studio",
@@ -269,31 +270,57 @@ server.tool(
       params: { format: chosenFmt },
     });
 
-    // Dual-mode fallback: if no live Aseprite and inputFile is given, use headless CLI.
+    // Dual-mode fallback: if no live Aseprite and inputFile is given, use headless CLI into temp files then atomically replace.
     if (!res.ok && inputFile && res.error?.code === "NO_ASEPRITE_CONNECTED") {
-      const jsonTarget = outputJson ?? outputPng.replace(/\.png$/i, ".json");
+      const jsonTarget = outputJson ?? (engine ? outputPng.replace(/\.png$/i, ".json") : undefined);
+      const tmpDir = path.join(getRuntimeDir(), "exports");
+      fs.mkdirSync(tmpDir, { recursive: true });
+      const stamp = `${process.pid}_${Date.now()}`;
+      const tmpPng = path.join(tmpDir, `cli_sheet_${stamp}.png`);
+      const tmpJson = path.join(tmpDir, `cli_sheet_${stamp}.json`);
+      const extraArgs = [
+        "--sheet",
+        tmpPng,
+        "--data",
+        tmpJson,
+        "--format",
+        chosenFmt === "array" ? "json-array" : "json-hash",
+        "--list-layers",
+        "--list-tags",
+      ];
       const cliRes = await runHeadlessBatch({
         inputFile,
-        outputFile: outputPng,
+        outputFile: tmpPng,
         openLiveFilenames: [],
-        extraArgs: [
-          "--sheet",
-          outputPng,
-          "--data",
-          jsonTarget,
-          "--format",
-          chosenFmt === "array" ? "json-array" : "json-hash",
-          "--list-layers",
-          "--list-tags",
-        ],
+        extraArgs,
+        skipSaveAs: true,
       });
       if (!cliRes.ok) return formatToolResult(cliRes);
+      const pngCheck = atomicCopyAndVerify(tmpPng, outputPng);
+      const jsonCheck =
+        pngCheck.ok && jsonTarget ? atomicCopyAndVerify(tmpJson, jsonTarget, { parseJson: true }) : undefined;
+      try {
+        if (fs.existsSync(tmpPng)) fs.unlinkSync(tmpPng);
+        if (fs.existsSync(tmpJson)) fs.unlinkSync(tmpJson);
+      } catch {}
+      if (!pngCheck.ok || (jsonCheck && !jsonCheck.ok)) {
+        return formatToolResult({
+          ok: false,
+          error: { code: "EXPORT_VERIFY_FAILED", message: !pngCheck.ok ? pngCheck.error : jsonCheck?.error },
+        });
+      }
       let engineFile: string | undefined;
-      if (engine === "unity" && fs.existsSync(jsonTarget)) engineFile = writeUnityMeta(outputPng, jsonTarget);
-      if (engine === "godot" && fs.existsSync(jsonTarget)) engineFile = writeGodotSpriteFrames(outputPng, jsonTarget);
+      if (engine === "unity" && jsonTarget) engineFile = writeUnityMeta(outputPng, jsonTarget);
+      if (engine === "godot" && jsonTarget) engineFile = writeGodotSpriteFrames(outputPng, jsonTarget);
       return formatToolResult({
         ok: true,
-        result: { mode: "headless_cli", outputPng: path.resolve(outputPng), outputJson: path.resolve(jsonTarget), engineFile },
+        result: {
+          mode: "headless_cli",
+          outputPng: path.resolve(outputPng),
+          pngBytes: pngCheck.bytes,
+          outputJson: jsonTarget ? path.resolve(jsonTarget) : undefined,
+          engineFile: engineFile ? path.resolve(engineFile) : undefined,
+        },
       });
     }
 

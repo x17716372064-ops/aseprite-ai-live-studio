@@ -244,6 +244,10 @@ function json.decode(str)
     error("JSON decode expects string")
   end
   local val, idx = parse_value(str, 1)
+  idx = skip_ws(str, idx)
+  if idx <= #str then
+    decode_error(str, idx, "unexpected trailing characters")
+  end
   return val
 end
 

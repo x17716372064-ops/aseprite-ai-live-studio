@@ -119,18 +119,21 @@ export function writeGodotSpriteFrames(pngPath: string, jsonPath: string): strin
 
   lines.push("[resource]", "animations = [");
   tags.forEach((tag, ti) => {
+    const baseMs = Math.max(1, data.frames[tag.from]?.duration ?? 100);
+    const fps = 1000 / baseMs;
     const frameEntries: string[] = [];
     for (let i = tag.from; i <= tag.to && i < data.frames.length; i++) {
-      const durSec = Math.max(0.01, (data.frames[i].duration || 100) / 1000);
-      frameEntries.push(`{"duration": ${durSec.toFixed(3)}, "texture": SubResource("AtlasTexture_${i}")}`);
+      // Godot 4 SpriteFrames frame `duration` is a multiplier relative to `speed` (FPS), NOT seconds.
+      const mult = Math.max(0.01, (data.frames[i].duration || baseMs) / baseMs);
+      frameEntries.push(`{"duration": ${mult.toFixed(3)}, "texture": SubResource("AtlasTexture_${i}")}`);
     }
-    const fps = frameEntries.length > 0 ? (1000 / Math.max(1, data.frames[tag.from]?.duration ?? 100)).toFixed(2) : "10.0";
+    const safeTagName = tag.name.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, " ");
     lines.push(
       "{",
       `"frames": [${frameEntries.join(", ")}],`,
       `"loop": true,`,
-      `"name": &"${tag.name}",`,
-      `"speed": ${fps}`,
+      `"name": &"${safeTagName}",`,
+      `"speed": ${fps.toFixed(2)}`,
       `}${ti < tags.length - 1 ? "," : ""}`
     );
   });
