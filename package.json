@@ -9,7 +9,9 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=packages/shared && npm run build --workspace=packages/server",
-    "dev": "npm run dev --workspace=packages/server"
+    "dev": "npm run dev --workspace=packages/server",
+    "install:ext": "node scripts/install-extension.mjs",
+    "package:ext": "node scripts/package-extension.mjs"
   },
   "license": "MIT"
 }

@@ -13,7 +13,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TEXT_BYTES = 16 * 1024;
 
 function isReadOnly(method: BridgeMethod): boolean {
-  return method === "studio.status" || method === "canvas.inspect";
+  return (
+    method === "studio.status" ||
+    method === "canvas.inspect" ||
+    method === "canvas.snapshot" ||
+    method === "pixel.lint" ||
+    method === "export.sheet"
+  );
 }
 
 async function checkHealth(session: SessionInfo): Promise<{ ok: boolean; protocolVersion?: string }> {

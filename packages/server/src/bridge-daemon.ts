@@ -40,7 +40,13 @@ interface PendingRequest {
 }
 
 function isReadOnlyMethod(method: BridgeMethod): boolean {
-  return method === "studio.status" || method === "canvas.inspect";
+  return (
+    method === "studio.status" ||
+    method === "canvas.inspect" ||
+    method === "canvas.snapshot" ||
+    method === "pixel.lint" ||
+    method === "export.sheet"
+  );
 }
 
 function isValidToken(provided: unknown, expected: string): boolean {

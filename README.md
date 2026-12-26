@@ -1,21 +1,86 @@
 # Aseprite AI Live Studio
 
-面向 **Aseprite 1.3+** 的双模式实时 AI 操控插件与 MCP 服务端。
+面向 **Aseprite 1.3+** 的双模式实时 AI 操控插件与 MCP 服务端 —— **100% 软件内原生 Lua API 实时操控，不模拟鼠标、不抢焦点**。
 
-- **Live 实时模式**：通过本地 WebSocket（`127.0.0.1`）+ Lua 扩展直接操作打开的 Aseprite 画布，支持命名 Undo 事务（`app.transaction`）。
-- **Batch 批处理模式**：通过 Headless CLI（`aseprite -b`）完成批量导出、图集打包与多文件自动化。
-- **分层工具接口**：精炼核心 MCP 工具 + 事务级 `exec_lua` 代码执行通道，兼顾易用性与极致速度。
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-详细设计与开源缝合来源见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+## 核心特性
 
-## 目录结构
+- **真正软件内实时操控**：通过本地 WebSocket（`127.0.0.1`）+ Aseprite Lua 扩展直接操作内存中的 `Sprite` / `Image` / `Layer` / `Frame` / `Palette` / `Tilemap`，毫秒级响应。
+- **双模式架构**：默认 Live 实时操控当前窗口；离线多文件批处理走 Headless CLI（`aseprite -b`），自动拦截覆写正在打开的同名文件。
+- **纯赋能、零说教**：精炼扁平的 **11 个 MCP 工具**（Codex 友好 Schema），同时提供完整原生 API 的 `exec_lua` 逃生舱；`pixel_lint` 为纯可选体检工具，不限制 AI 上限。
+- **工程级安全与稳定**（历经 5 轮、25 个攻击点红蓝对抗加固）：
+  - 拒绝跨站 WebSocket `Origin`（防 CSWSH），256-bit 随机 Token 原子写 `session.json`；
+  - 独立守护 Bridge 进程（多 AI 会话并行不抢端口，单个会话退出不断连，空闲 10 分钟自毁）；
+  - `debug.sethook` 步长指令预算熔断，防止死循环冻结 Aseprite 主线程；
+  - `targetSpriteId` 防切标签页漂移、按 Sprite 串行队列、读写幂等分离、导出临时文件校验后原子替换；
+  - Windows 中文路径防护、热重载防幽灵双连、`deadlineMs` 过期指令丢弃、防御型 RFC 8259 JSON 编解码。
 
-- `packages/server` — TypeScript MCP Server、WebSocket 桥接与 CLI 路由
-- `packages/extension` — Aseprite Lua 扩展源码（将打包为 `.aseprite-extension`）
-- `packages/shared` — 共享通信协议类型
-- `scripts` — 打包与调试脚本
-- `docs` — 架构与使用文档
+## 快速开始
 
-## 开发状态
+### 1. 构建并安装扩展
 
-目前处于 **骨架与架构设计已完成** 阶段，下一步将进入 Phase 1（MVP 实时通信闭环）。
+```bash
+npm install
+npm run build
+npm run install:ext
+```
+
+（可选）打包分发用的 `.aseprite-extension` 文件：
+
+```bash
+npm run package:ext
+# 输出: dist/aseprite-ai-live-studio.aseprite-extension
+```
+
+安装完成后重启 Aseprite，菜单 **文件 → 脚本 → AI 实时控制面板 (AI Live Studio)** 可查看连接状态和切换「允许 AI 远程实时编辑画布」开关。
+
+### 2. 配置 AI 客户端（MCP）
+
+#### OpenAI Codex CLI（`~/.codex/config.toml`）
+
+```toml
+[mcp_servers.aseprite]
+command = "node"
+args = ["d:/项目/aseprite插件/packages/server/dist/index.js"]
+```
+
+#### Claude Code / Cursor / Antigravity（`mcpServers` JSON）
+
+```json
+{
+  "mcpServers": {
+    "aseprite": {
+      "command": "node",
+      "args": ["d:/项目/aseprite插件/packages/server/dist/index.js"]
+    }
+  }
+}
+```
+
+## 工具一览（11 个）
+
+| 工具 | 说明 |
+| :--- | :--- |
+| `studio_status` | 查询连接状态、实例 ID、打开文档列表、激活图层/帧、选区与前背景色 |
+| `canvas_inspect` | 读取文档元数据、图层树（含 `isLinked`/`isTilemap`）、Tag、调色板及小图紧凑字符网格 |
+| `canvas_snapshot` | 渲染放大预览 PNG（短路径，可按需 `includeImage: true` 返回 Base64） |
+| `draw_pixels` | 批量写入像素、紧凑字符网格或几何原语（`line`/`rect`/`ellipse`/`iso_tile`） |
+| `pixel_lint` | 可选只读体检（孤立像素、非调色板色、唯一色数） |
+| `palette_manage` | 读取 / 替换 / 修改调色板颜色 |
+| `layer_manage` | 图层列表 / 新建 / 重命名 / 显隐与不透明度 / 删除 |
+| `frame_manage` | 帧列表 / 新增（空帧或复制） / 改时长 / 删除 / 添加动画 Tag |
+| `export_sheet` | 导出 PNG 精灵图集 + JSON（`hash`/`array`），经校验后原子替换 |
+| `batch_run` | Headless `aseprite -b` 批处理（自动保护 Live 打开的同名文件） |
+| `exec_lua` | 完整 Aseprite 原生 Lua API + 辅助函数，带事务封装与指令预算熔断 |
+
+## 文档
+
+- [架构设计与红蓝对抗报告](docs/ARCHITECTURE.md)
+- [AGENTS.md（Codex 指令包）](AGENTS.md)
+- [Skill 文件](skills/aseprite-pixel-craft/SKILL.md)
+- [第三方开源声明](THIRD_PARTY_NOTICES.md)
+
+## License
+
+[MIT License](LICENSE) © 2026 x17716372064-ops

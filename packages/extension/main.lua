@@ -24,6 +24,13 @@ if not json_ok then
 end
 log_ext("json.lua loaded from " .. tostring(base_dir))
 
+local tools_ok, core_tools = pcall(dofile, app.fs.joinPath(base_dir, "handlers/core_tools.lua"))
+if not tools_ok then
+  log_ext("FAILED to load core_tools.lua: " .. tostring(core_tools))
+  error(core_tools)
+end
+log_ext("core_tools.lua loaded")
+
 -- Clean up any previous instance loaded in the same Aseprite session.
 if _G.__ASEPRITE_AI_LIVE_STUDIO__ then
   pcall(function() _G.__ASEPRITE_AI_LIVE_STUDIO__.shutdown() end)
@@ -48,13 +55,17 @@ local state = {
   dialog = nil,
 }
 
-local function get_session_path()
+local function get_runtime_dir()
   local lad = os.getenv("LOCALAPPDATA")
   if lad and lad:match("^[%z\1-\127]*$") then
-    return lad .. "\\aseprite-ai-live-studio\\session.json"
+    return lad .. "\\aseprite-ai-live-studio"
   end
   local tmp = os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
-  return tmp .. "/aseprite-ai-live-studio/session.json"
+  return tmp .. "/aseprite-ai-live-studio"
+end
+
+local function get_session_path()
+  return get_runtime_dir() .. "\\session.json"
 end
 
 local function read_session()
@@ -467,25 +478,49 @@ local function handle_request(req)
     return
   end
 
+  local tool_ctx = {
+    resolve_sprite = resolve_sprite,
+    find_layer = find_layer,
+    serialize_layers = serialize_layers,
+    ensure_cel = ensure_cel,
+    parse_color = parse_color,
+    color_to_hex = color_to_hex,
+    get_runtime_dir = get_runtime_dir,
+  }
+
   local ok, result, err
   local call_ok, call_err = xpcall(function()
     if req.method == "studio.status" then
       ok, result, err = handle_studio_status()
     elseif req.method == "canvas.inspect" then
       ok, result, err = handle_canvas_inspect(req)
-    elseif req.method == "lua.exec" then
+    elseif req.method == "pixel.lint" then
+      ok, result, err = core_tools.pixel_lint(tool_ctx, req)
+    elseif req.method == "canvas.snapshot" then
+      ok, result, err = core_tools.canvas_snapshot(tool_ctx, req)
+    elseif req.method == "export.sheet" then
+      ok, result, err = core_tools.export_sheet(tool_ctx, req)
+    elseif req.method == "draw.pixels" or req.method == "palette.manage" or req.method == "layer.manage" or req.method == "frame.manage" or req.method == "lua.exec" then
       if not state.allowRemoteEdit then
         ok, result, err = false, nil, {
           code = "REMOTE_EDIT_DISABLED",
           message = "Remote editing is disabled in Aseprite.",
         }
-      else
+      elseif req.method == "draw.pixels" then
+        ok, result, err = core_tools.draw_pixels(tool_ctx, req)
+      elseif req.method == "palette.manage" then
+        ok, result, err = core_tools.palette_manage(tool_ctx, req)
+      elseif req.method == "layer.manage" then
+        ok, result, err = core_tools.layer_manage(tool_ctx, req)
+      elseif req.method == "frame.manage" then
+        ok, result, err = core_tools.frame_manage(tool_ctx, req)
+      elseif req.method == "lua.exec" then
         ok, result, err = handle_lua_exec(req)
       end
     else
       ok, result, err = false, nil, {
         code = "NOT_IMPLEMENTED",
-        message = "Method not implemented in Phase 1 MVP: " .. tostring(req.method),
+        message = "Method not implemented: " .. tostring(req.method),
       }
     end
   end, function(e)
