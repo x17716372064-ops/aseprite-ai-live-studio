@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { SERVER_VERSION } from "@aseprite-ai-live-studio/shared";
-import { callBridge, ensureBridgeDaemon, formatToolResult } from "./bridge-client.js";
+import { COMPACT_MODE, callBridge, ensureBridgeDaemon, formatToolResult } from "./bridge-client.js";
 import { atomicCopyAndVerify, runHeadlessBatch } from "./cli/aseprite-cli.js";
 import { writeGodotSpriteFrames, writeUnityMeta } from "./cli/exporters.js";
 import { getRuntimeDir } from "./session.js";
@@ -69,7 +69,7 @@ server.tool(
     includeImage: z.boolean().optional(),
   },
   async ({ targetSpriteId, frame, frames, compareSnapshot, scale, includeImage }) => {
-    const requestedScale = scale ?? 6;
+    const requestedScale = scale ?? (COMPACT_MODE ? 6 : 8);
     const res = await callBridge({
       method: "canvas.snapshot",
       targetSpriteId,
@@ -79,34 +79,34 @@ server.tool(
     if (includeImage && res.ok && res.result && typeof res.result === "object") {
       const info = res.result as { path?: string; width?: number; height?: number };
       const p = info.path;
-      // If requested preview is huge (>512px max dim or >256KB), generate a smaller inline copy
-      // to prevent bloating LLM conversation context and triggering upstream HTTP 400.
-      const MAX_INLINE_BYTES = 256 * 1024;
       let inlinePath = p;
-      if (p && fs.existsSync(p) && fs.statSync(p).size > MAX_INLINE_BYTES) {
-        const downScale = Math.max(1, Math.min(requestedScale - 1, Math.floor(requestedScale / 2)));
-        if (downScale < requestedScale) {
-          const compactRes = await callBridge({
-            method: "canvas.snapshot",
-            targetSpriteId,
-            params: { frame, frames, compareSnapshot, scale: downScale },
-          });
-          if (compactRes.ok && compactRes.result && typeof compactRes.result === "object") {
-            const cp = (compactRes.result as { path?: string }).path;
-            if (cp && fs.existsSync(cp)) inlinePath = cp;
+      // Only downsample inline previews in explicit compact mode (for relay gateways).
+      // Official API endpoints keep full requested resolution by default.
+      if (COMPACT_MODE && p && fs.existsSync(p)) {
+        const MAX_INLINE_BYTES = 256 * 1024;
+        if (fs.statSync(p).size > MAX_INLINE_BYTES) {
+          const downScale = Math.max(1, Math.min(requestedScale - 1, Math.floor(requestedScale / 2)));
+          if (downScale < requestedScale) {
+            const compactRes = await callBridge({
+              method: "canvas.snapshot",
+              targetSpriteId,
+              params: { frame, frames, compareSnapshot, scale: downScale },
+            });
+            if (compactRes.ok && compactRes.result && typeof compactRes.result === "object") {
+              const cp = (compactRes.result as { path?: string }).path;
+              if (cp && fs.existsSync(cp)) inlinePath = cp;
+            }
           }
         }
       }
       if (inlinePath && fs.existsSync(inlinePath)) {
         const buf = fs.readFileSync(inlinePath);
-        if (buf.length <= MAX_INLINE_BYTES * 2) {
-          return {
-            content: [
-              ...out.content,
-              { type: "image", data: buf.toString("base64"), mimeType: "image/png" },
-            ],
-          };
-        }
+        return {
+          content: [
+            ...out.content,
+            { type: "image", data: buf.toString("base64"), mimeType: "image/png" },
+          ],
+        };
       }
     }
     return out;

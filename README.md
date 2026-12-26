@@ -66,6 +66,10 @@ npm run package:ext
 [mcp_servers.aseprite]
 command = "node"
 args = ["d:/项目/aseprite插件/packages/server/dist/index.js"]
+
+# 可选：若使用第三方中转 responses 网关且长对话易 HTTP 400，可开启紧凑模式（不影响官方默认满血体验）
+# [mcp_servers.aseprite.env]
+# ASEPRITE_COMPACT_MODE = "1"
 ```
 
 #### Claude Code / Cursor / Antigravity（`mcpServers` JSON）

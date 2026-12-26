@@ -11,7 +11,9 @@ import { detectAsepriteExe } from "./cli/aseprite-cli.js";
 import { readSession } from "./session.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MAX_TEXT_BYTES = 12 * 1024;
+export const COMPACT_MODE =
+  process.env.ASEPRITE_COMPACT_MODE === "1" || process.env.ASEPRITE_COMPACT_MODE === "true";
+const MAX_TEXT_BYTES = COMPACT_MODE ? 12 * 1024 : 16 * 1024;
 let lastAutoLaunchAt = 0;
 
 async function tryAutoLaunchAseprite(session: SessionInfo): Promise<boolean> {
