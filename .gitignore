@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+pnpm-debug.log*
+
+# Build outputs
+dist/
+build/
+*.aseprite-extension
+*.tsbuildinfo
+
+# Runtime & secrets
+session.json
+*.token
+.env
+.env.*
+snapshots/
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
