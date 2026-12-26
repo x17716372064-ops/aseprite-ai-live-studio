@@ -8,6 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverEntry = path.join(root, "packages", "server", "dist", "index.js").replace(/\\/g, "/");
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
+const noPlugin = args.includes("--no-plugin");
 const clientArg = (args.find((a) => a.startsWith("--client=")) ?? "--client=codex").split("=")[1];
 
 function log(msg) {
@@ -48,31 +49,44 @@ if (!dryRun) {
 function configureCodex() {
   const codexDir = path.join(os.homedir(), ".codex");
   const cfgPath = path.join(codexDir, "config.toml");
-  const block = `[mcp_servers.aseprite]\ncommand = "node"\nargs = ["${serverEntry}"]\n`;
+  const mcpBlock = `[mcp_servers.aseprite]\ncommand = "node"\nargs = ["${serverEntry}"]\n`;
+  const mcpSectionRegex = /(?:^|\r?\n)\[mcp_servers\.aseprite\][\s\S]*?(?=\r?\n\[|$)/;
 
   let content = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, "utf8") : "";
-  if (content.includes("[mcp_servers.aseprite]")) {
-    const updated = content.replace(
-      /\[mcp_servers\.aseprite\][\s\S]*?(?=\n\[|$)/,
-      block.trimEnd()
-    );
-    if (updated === content) {
-      log(`Codex config already up to date: ${cfgPath}`);
+  if (noPlugin) {
+    if (content.includes("[mcp_servers.aseprite]")) {
+      const updated = content.replace(
+        /\[mcp_servers\.aseprite\][\s\S]*?(?=\r?\n\[|$)/,
+        mcpBlock.trimEnd()
+      );
+      if (updated === content) {
+        log(`Codex config already up to date: ${cfgPath}`);
+      } else {
+        content = updated;
+        log(`Updated [mcp_servers.aseprite] in ${cfgPath}`);
+        if (!dryRun) {
+          fs.mkdirSync(codexDir, { recursive: true });
+          fs.writeFileSync(cfgPath, content, "utf8");
+        }
+      }
     } else {
-      content = updated;
-      log(`Updated [mcp_servers.aseprite] in ${cfgPath}`);
+      content = (content.trimEnd() ? content.trimEnd() + "\n\n" : "") + mcpBlock;
+      log(`Added [mcp_servers.aseprite] to ${cfgPath}`);
       if (!dryRun) {
         fs.mkdirSync(codexDir, { recursive: true });
         fs.writeFileSync(cfgPath, content, "utf8");
       }
     }
-  } else {
-    content = (content.trimEnd() ? content.trimEnd() + "\n\n" : "") + block;
-    log(`Added [mcp_servers.aseprite] to ${cfgPath}`);
+  } else if (mcpSectionRegex.test(content)) {
+    // Avoid duplicate MCP server registration when the local Codex plugin already declares mcpServers.aseprite.
+    content = content.replace(mcpSectionRegex, "").replace(/\r?\n{3,}/g, "\n\n").trimEnd() + "\n";
+    log(`Removed duplicate [mcp_servers.aseprite] from ${cfgPath} (now provided by local Codex plugin)`);
     if (!dryRun) {
       fs.mkdirSync(codexDir, { recursive: true });
       fs.writeFileSync(cfgPath, content, "utf8");
     }
+  } else {
+    log(`Codex config has no duplicate [mcp_servers.aseprite] entry: ${cfgPath}`);
   }
 
   // Also install the Codex Skill so users can invoke it directly in chat via $.
@@ -85,6 +99,11 @@ function configureCodex() {
       fs.mkdirSync(skillDstDir, { recursive: true });
       fs.copyFileSync(skillSrc, skillDst);
     }
+  }
+
+  if (noPlugin) {
+    log("Skipped Codex local plugin marketplace registration (--no-plugin).");
+    return;
   }
 
   // Register as a local Codex Plugin Marketplace so it shows up in Plugins & @ menu!

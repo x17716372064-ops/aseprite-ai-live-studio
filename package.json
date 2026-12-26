@@ -1,6 +1,6 @@
 {
   "name": "aseprite-ai-live-studio",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Dual-mode live WebSocket & headless CLI MCP server and Lua extension for Aseprite",
   "workspaces": [
@@ -12,7 +12,8 @@
     "dev": "npm run dev --workspace=packages/server",
     "install:ext": "node scripts/install-extension.mjs",
     "package:ext": "node scripts/package-extension.mjs",
-    "setup": "node scripts/setup.mjs"
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/doctor.mjs"
   },
   "license": "MIT"
 }

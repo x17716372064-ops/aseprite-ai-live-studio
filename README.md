@@ -34,8 +34,17 @@ git clone https://github.com/x17716372064-ops/aseprite-ai-live-studio.git; cd as
 git clone https://github.com/x17716372064-ops/aseprite-ai-live-studio.git && cd aseprite-ai-live-studio && npm run setup -- --client=all
 ```
 
-> 支持参数：`--client=codex`（默认）、`--client=cursor`、`--client=claude`、`--client=all`、`--dry-run`。  
+> 支持参数：`--client=codex`（默认）、`--client=cursor`、`--client=claude`、`--client=all`、`--no-plugin`、`--dry-run`。  
+> 在 Codex 模式下，默认由本地插件 `.mcp.json` 独占注册 `aseprite` 并自动清理重复的 `[mcp_servers.aseprite]`（旧版升级重跑一次 `npm run setup -- --client=codex` 即可自动去重）。  
 > 只需要单独安装 Aseprite 扩展包的用户，也可直接从 [GitHub Releases](https://github.com/x17716372064-ops/aseprite-ai-live-studio/releases) 下载 `aseprite-ai-live-studio.aseprite-extension`。
+
+### 诊断体检（推荐排查用）
+
+```bash
+npm run doctor
+```
+
+一键只读检查服务端构建、Aseprite 扩展 SHA256 同步、Bridge Daemon `/health`、Codex 同名双注册冲突与相关进程数量。
 
 ---
 
