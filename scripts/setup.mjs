@@ -75,7 +75,7 @@ function configureCodex() {
     }
   }
 
-  // Also install the Codex Skill so users can invoke it directly in chat via @ / $.
+  // Also install the Codex Skill so users can invoke it directly in chat via $.
   const skillSrc = path.join(root, "skills", "aseprite-pixel-craft", "SKILL.md");
   const skillDstDir = path.join(codexDir, "skills", "aseprite-ai-live-studio");
   const skillDst = path.join(skillDstDir, "SKILL.md");
@@ -85,6 +85,98 @@ function configureCodex() {
       fs.mkdirSync(skillDstDir, { recursive: true });
       fs.copyFileSync(skillSrc, skillDst);
     }
+  }
+
+  // Register as a local Codex Plugin Marketplace so it shows up in Plugins & @ menu!
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  const ver = pkgJson.version || "0.4.0";
+  const mpRoot = path.join(codexDir, "local-marketplaces", "aseprite-ai-live-studio");
+  const mpJsonDir = path.join(mpRoot, ".agents", "plugins");
+  const pluginRoot = path.join(mpRoot, "plugins", "aseprite-ai-live-studio");
+  const pluginMetaDir = path.join(pluginRoot, ".codex-plugin");
+  const pluginSkillDir = path.join(pluginRoot, "skills", "aseprite-ai-live-studio");
+
+  const marketplaceJson = {
+    name: "aseprite-ai-live-studio-local",
+    interface: { displayName: "Aseprite AI Live Studio (Local)" },
+    plugins: [
+      {
+        name: "aseprite-ai-live-studio",
+        source: { source: "local", path: "./plugins/aseprite-ai-live-studio" },
+        policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" },
+        category: "Design & Creative",
+      },
+    ],
+  };
+
+  const pluginJson = {
+    name: "aseprite-ai-live-studio",
+    version: ver,
+    description:
+      "Real-time AI pixel art, animation, Tilemap, snapshot diff, and Unity/Godot export directly inside Aseprite (no mouse simulation). Aliases: @aseprite, @aseprite-ai-live-studio.",
+    repository: "https://github.com/x17716372064-ops/aseprite-ai-live-studio",
+    license: "MIT",
+    keywords: ["aseprite", "pixel-art", "animation", "mcp", "godot", "unity"],
+    mcpServers: "./.mcp.json",
+    skills: "./skills/",
+    author: { name: "x17716372064-ops", url: "https://github.com/x17716372064-ops" },
+    interface: {
+      displayName: "Aseprite AI Live Studio",
+      shortDescription: "Draw & animate pixel art live inside Aseprite.",
+      longDescription:
+        "Connects Codex directly to a running Aseprite editor over local WebSocket + Lua API with 12 concise MCP tools, H Lua helper library, snapshots, contact sheets, and Unity/Godot exports.",
+      developerName: "x17716372064-ops",
+      category: "Design & Creative",
+      capabilities: ["MCP", "Read", "Write"],
+      defaultPrompt: [
+        "画一只 32x32 戴红围巾的像素小企鹅并给我看放大预览",
+        "把当前角色做成 4 帧 idle 呼吸循环动画并导出 Contact Sheet",
+      ],
+      brandColor: "#7C5CFF",
+    },
+  };
+
+  const pluginMcpJson = {
+    mcpServers: {
+      aseprite: {
+        command: "node",
+        args: [serverEntry],
+      },
+    },
+  };
+
+  log(`Registered Codex local plugin marketplace: ${mpRoot}`);
+  if (!dryRun) {
+    fs.mkdirSync(mpJsonDir, { recursive: true });
+    fs.mkdirSync(pluginMetaDir, { recursive: true });
+    fs.mkdirSync(pluginSkillDir, { recursive: true });
+    fs.writeFileSync(path.join(mpJsonDir, "marketplace.json"), JSON.stringify(marketplaceJson, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(pluginMetaDir, "plugin.json"), JSON.stringify(pluginJson, null, 2) + "\n", "utf8");
+    fs.writeFileSync(path.join(pluginRoot, ".mcp.json"), JSON.stringify(pluginMcpJson, null, 2) + "\n", "utf8");
+    if (fs.existsSync(skillSrc)) {
+      fs.copyFileSync(skillSrc, path.join(pluginSkillDir, "SKILL.md"));
+    }
+
+    // Update config.toml with [marketplaces.aseprite-ai-live-studio-local] and [plugins."..."]
+    let cfg = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, "utf8") : "";
+    const mpHeader = `[marketplaces.aseprite-ai-live-studio-local]`;
+    const mpSource = process.platform === "win32" ? `\\\\?\\${mpRoot}` : mpRoot;
+    const mpBlock = `${mpHeader}\nsource_type = "local"\nsource = '${mpSource}'\n`;
+    if (cfg.includes(mpHeader)) {
+      cfg = cfg.replace(/\[marketplaces\.aseprite-ai-live-studio-local\][\s\S]*?(?=\n\[|$)/, mpBlock.trimEnd());
+    } else {
+      cfg = (cfg.trimEnd() ? cfg.trimEnd() + "\n\n" : "") + mpBlock;
+    }
+
+    const plHeader = `[plugins."aseprite-ai-live-studio@aseprite-ai-live-studio-local"]`;
+    const plBlock = `${plHeader}\nenabled = true\n`;
+    if (cfg.includes(plHeader)) {
+      cfg = cfg.replace(/\[plugins\."aseprite-ai-live-studio@aseprite-ai-live-studio-local"\][\s\S]*?(?=\n\[|$)/, plBlock.trimEnd());
+    } else {
+      cfg = (cfg.trimEnd() ? cfg.trimEnd() + "\n\n" : "") + plBlock;
+    }
+
+    fs.writeFileSync(cfgPath, cfg, "utf8");
   }
 }
 
