@@ -59,7 +59,7 @@ server.tool(
 // 3. canvas_snapshot (single frame, multi-frame contact sheet, or Before/After snapshot diff)
 server.tool(
   "canvas_snapshot",
-  "Render an upscaled PNG preview via a pure ASCII temp file. Supports single frame, multi-frame contact sheet (`frames`), or side-by-side Before/After comparison (`compareSnapshot`). Set includeImage=true to attach inline base64 PNG.",
+  "Render an upscaled PNG preview via a pure ASCII temp file. Supports single frame, multi-frame contact sheet (`frames`), or side-by-side Before/After comparison (`compareSnapshot`). When includeImage=true, inline PNG is capped to a compact preview size to save context tokens while keeping the saved file at full scale.",
   {
     targetSpriteId: z.string().optional(),
     frame: z.number().int().min(1).optional(),
@@ -69,22 +69,44 @@ server.tool(
     includeImage: z.boolean().optional(),
   },
   async ({ targetSpriteId, frame, frames, compareSnapshot, scale, includeImage }) => {
+    const requestedScale = scale ?? 6;
     const res = await callBridge({
       method: "canvas.snapshot",
       targetSpriteId,
-      params: { frame, frames, compareSnapshot, scale },
+      params: { frame, frames, compareSnapshot, scale: requestedScale },
     });
     const out = formatToolResult(res);
     if (includeImage && res.ok && res.result && typeof res.result === "object") {
-      const p = (res.result as { path?: string }).path;
-      if (p && fs.existsSync(p)) {
-        const b64 = fs.readFileSync(p).toString("base64");
-        return {
-          content: [
-            ...out.content,
-            { type: "image", data: b64, mimeType: "image/png" },
-          ],
-        };
+      const info = res.result as { path?: string; width?: number; height?: number };
+      const p = info.path;
+      // If requested preview is huge (>512px max dim or >256KB), generate a smaller inline copy
+      // to prevent bloating LLM conversation context and triggering upstream HTTP 400.
+      const MAX_INLINE_BYTES = 256 * 1024;
+      let inlinePath = p;
+      if (p && fs.existsSync(p) && fs.statSync(p).size > MAX_INLINE_BYTES) {
+        const downScale = Math.max(1, Math.min(requestedScale - 1, Math.floor(requestedScale / 2)));
+        if (downScale < requestedScale) {
+          const compactRes = await callBridge({
+            method: "canvas.snapshot",
+            targetSpriteId,
+            params: { frame, frames, compareSnapshot, scale: downScale },
+          });
+          if (compactRes.ok && compactRes.result && typeof compactRes.result === "object") {
+            const cp = (compactRes.result as { path?: string }).path;
+            if (cp && fs.existsSync(cp)) inlinePath = cp;
+          }
+        }
+      }
+      if (inlinePath && fs.existsSync(inlinePath)) {
+        const buf = fs.readFileSync(inlinePath);
+        if (buf.length <= MAX_INLINE_BYTES * 2) {
+          return {
+            content: [
+              ...out.content,
+              { type: "image", data: buf.toString("base64"), mimeType: "image/png" },
+            ],
+          };
+        }
       }
     }
     return out;
