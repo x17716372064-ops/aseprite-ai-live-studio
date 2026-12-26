@@ -133,15 +133,44 @@ function H.replaceColor(img, old_color, new_color)
   return count
 end
 
--- 2x2 Bayer checkerboard dither fill in a rectangle.
-function H.dither(img, x0, y0, w, h, color_a, color_b, ratio)
+-- Ordered Bayer dithering fill in a rectangle.
+-- pattern: "checker" | "bayer2x2" (default) | "bayer4x4" | "bayer8x8"
+local BAYER_MATRICES = {
+  checker = { size = 2, div = 2, m = { { 0, 1 }, { 1, 0 } } },
+  bayer2x2 = { size = 2, div = 4, m = { { 0, 2 }, { 3, 1 } } },
+  bayer4x4 = {
+    size = 4, div = 16,
+    m = {
+      {  0,  8,  2, 10 },
+      { 12,  4, 14,  6 },
+      {  3, 11,  1,  9 },
+      { 15,  7, 13,  5 },
+    },
+  },
+  bayer8x8 = {
+    size = 8, div = 64,
+    m = {
+      {  0, 32,  8, 40,  2, 34, 10, 42 },
+      { 48, 16, 56, 24, 50, 18, 58, 26 },
+      { 12, 44,  4, 36, 14, 46,  6, 38 },
+      { 60, 28, 52, 20, 62, 30, 54, 22 },
+      {  3, 35, 11, 43,  1, 33,  9, 41 },
+      { 51, 19, 59, 27, 49, 17, 57, 25 },
+      { 15, 47,  7, 39, 13, 45,  5, 37 },
+      { 63, 31, 55, 23, 61, 29, 53, 21 },
+    },
+  },
+}
+
+function H.dither(img, x0, y0, w, h, color_a, color_b, ratio, pattern)
   ratio = clamp(ratio or 0.5, 0, 1)
-  local bayer = { { 0.0, 0.5 }, { 0.75, 0.25 } }
+  local mat = BAYER_MATRICES[pattern or "bayer2x2"] or BAYER_MATRICES.bayer2x2
+  local sz, div, m = mat.size, mat.div, mat.m
   local count = 0
   for y = y0, y0 + h - 1 do
     for x = x0, x0 + w - 1 do
       if x >= 0 and y >= 0 and x < img.width and y < img.height then
-        local t = bayer[(y % 2) + 1][(x % 2) + 1]
+        local t = m[(y % sz) + 1][(x % sz) + 1] / div
         img:drawPixel(x, y, (ratio > t) and color_b or color_a)
         count = count + 1
       end

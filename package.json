@@ -1,6 +1,6 @@
 {
   "name": "aseprite-ai-live-studio",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Dual-mode live WebSocket & headless CLI MCP server and Lua extension for Aseprite",
   "workspaces": [

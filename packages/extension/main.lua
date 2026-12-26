@@ -58,10 +58,25 @@ local state = {
   reconnectTicks = 0,
   nextReconnectAt = 0,
   heartbeatTick = 0,
+  inConnect = false,
+  wsGeneration = 0,
   session = nil,
   dialog = nil,
   baselines = {},
 }
+
+-- Preserve the user's active sprite/layer/frame across every tool call (from pebbly audit).
+local function preserving_site(fn)
+  local prev_sprite = app.sprite
+  local prev_layer = app.layer
+  local prev_frame = app.frame
+  local ok, a, b, c = xpcall(fn, function(e) return debug.traceback(tostring(e), 2) end)
+  if prev_sprite then pcall(function() app.sprite = prev_sprite end) end
+  if prev_layer then pcall(function() app.layer = prev_layer end) end
+  if prev_frame then pcall(function() app.frame = prev_frame end) end
+  if not ok then error(a, 0) end
+  return a, b, c
+end
 
 -- Record a lightweight memory baseline (for sprites <= 128x128) to detect manual user edits via diffBounds.
 local function capture_baseline(spr, frame_idx)
@@ -242,7 +257,11 @@ end
 local function parse_color(spr, val)
   if type(val) == "number" then return val end
   if type(val) == "table" then
-    local c = Color{ r = val.r or 0, g = val.g or 0, b = val.b or 0, a = val.a or 255 }
+    local a = val.a or 255
+    if spr.colorMode == ColorMode.INDEXED and a == 0 then
+      return spr.transparentColor
+    end
+    local c = Color{ r = val.r or 0, g = val.g or 0, b = val.b or 0, a = a }
     if spr.colorMode == ColorMode.INDEXED then return c.index
     elseif spr.colorMode == ColorMode.GRAY then return app.pixelColor.graya(c.gray, c.alpha)
     else return app.pixelColor.rgba(c.red, c.green, c.blue, c.alpha) end
@@ -253,6 +272,9 @@ local function parse_color(spr, val)
     local g = tonumber(h:sub(3, 4), 16) or 0
     local b = tonumber(h:sub(5, 6), 16) or 0
     local a = (#h >= 8) and (tonumber(h:sub(7, 8), 16) or 255) or 255
+    if spr.colorMode == ColorMode.INDEXED and a == 0 then
+      return spr.transparentColor
+    end
     local c = Color{ r = r, g = g, b = b, a = a }
     if spr.colorMode == ColorMode.INDEXED then return c.index
     elseif spr.colorMode == ColorMode.GRAY then return app.pixelColor.graya(c.gray, c.alpha)
@@ -571,9 +593,9 @@ local function handle_request(req)
       elseif req.method == "palette.manage" then
         ok, result, err = core_tools.palette_manage(tool_ctx, req)
       elseif req.method == "layer.manage" then
-        ok, result, err = core_tools.layer_manage(tool_ctx, req)
+        ok, result, err = preserving_site(function() return core_tools.layer_manage(tool_ctx, req) end)
       elseif req.method == "frame.manage" then
-        ok, result, err = core_tools.frame_manage(tool_ctx, req)
+        ok, result, err = preserving_site(function() return core_tools.frame_manage(tool_ctx, req) end)
       elseif req.method == "lua.exec" then
         ok, result, err = handle_lua_exec(req)
       end
@@ -613,6 +635,12 @@ local function disconnect_ws()
 end
 
 local function connect_ws()
+  -- Re-entrancy guard: Aseprite's modal script-security dialog pumps Timer events
+  -- from inside ws:connect() (pebbly issue #16 -> C stack overflow).
+  if state.inConnect then
+    log_ext("connect_ws: skipped re-entrant call")
+    return
+  end
   local session = read_session()
   if not session then
     state.lastError = "未检测到 Bridge session.json（请先启动 MCP 服务）"
@@ -620,16 +648,20 @@ local function connect_ws()
     return
   end
   state.session = session
+  state.inConnect = true
+  state.wsGeneration = state.wsGeneration + 1
+  local gen = state.wsGeneration
   disconnect_ws()
 
   local url = string.format("ws://%s:%d", session.wsHost or "127.0.0.1", session.wsPort)
-  log_ext("connect_ws: connecting to " .. url)
+  log_ext("connect_ws: connecting to " .. url .. " (gen=" .. tostring(gen) .. ")")
   local ws = WebSocket{
     url = url,
     deflate = false,
     onreceive = function(mt, data)
+      if gen ~= state.wsGeneration then return end
       if mt == WebSocketMessageType.OPEN then
-        log_ext("ws OPEN")
+        log_ext("ws OPEN (gen=" .. tostring(gen) .. ")")
         state.connected = true
         state.reconnectTicks = 0
         state.lastError = ""
@@ -652,7 +684,7 @@ local function connect_ws()
           handle_request(msg)
         end
       elseif mt == WebSocketMessageType.CLOSE then
-        log_ext("ws CLOSE data=" .. tostring(data))
+        log_ext("ws CLOSE (gen=" .. tostring(gen) .. ") data=" .. tostring(data))
         state.connected = false
         state.ws = nil
       else
@@ -662,6 +694,7 @@ local function connect_ws()
   }
   state.ws = ws
   local ok_conn, err_conn = pcall(function() ws:connect() end)
+  state.inConnect = false
   if not ok_conn then
     log_ext("ws:connect error: " .. tostring(err_conn))
   end

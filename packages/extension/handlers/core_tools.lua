@@ -638,17 +638,22 @@ function M.canvas_snapshot(ctx, req)
       return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. tostring(params.compareSnapshot) }
     end
     local prev_spr = Sprite{ fromFile = snap_path }
-    local gap = 2
-    local w = prev_spr.width + gap + spr.width
-    local h = math.max(prev_spr.height, spr.height)
-    flat = Image(w, h, ColorMode.RGB)
-    local left_img = Image(prev_spr.width, prev_spr.height, ColorMode.RGB)
-    left_img:drawSprite(prev_spr, clamp(frame_idx, 1, #prev_spr.frames))
-    local right_img = Image(spr.width, spr.height, ColorMode.RGB)
-    right_img:drawSprite(spr, frame_idx)
-    flat:drawImage(left_img, Point(0, 0))
-    flat:drawImage(right_img, Point(prev_spr.width + gap, 0))
-    prev_spr:close()
+    local ok_cmp, cmp_err = pcall(function()
+      local gap = 2
+      local w = prev_spr.width + gap + spr.width
+      local h = math.max(prev_spr.height, spr.height)
+      flat = Image(w, h, ColorMode.RGB)
+      local left_img = Image(prev_spr.width, prev_spr.height, ColorMode.RGB)
+      left_img:drawSprite(prev_spr, clamp(frame_idx, 1, #prev_spr.frames))
+      local right_img = Image(spr.width, spr.height, ColorMode.RGB)
+      right_img:drawSprite(spr, frame_idx)
+      flat:drawImage(left_img, Point(0, 0))
+      flat:drawImage(right_img, Point(prev_spr.width + gap, 0))
+    end)
+    pcall(function() prev_spr:close() end)
+    if not ok_cmp then
+      return false, nil, { code = "COMPARE_FAILED", message = tostring(cmp_err) }
+    end
     mode = "compare_snapshot"
   -- Contact sheet across multiple frames.
   elseif type(params.frames) == "table" and #params.frames > 1 then
@@ -693,17 +698,30 @@ function M.export_sheet(ctx, req)
   local tmp_json = out_dir .. "\\sheet_" .. stamp .. ".json"
 
   local fmt = params.format == "array" and SpriteSheetDataFormat.JSON_ARRAY or SpriteSheetDataFormat.JSON_HASH
-  app.command.ExportSpriteSheet{
-    ui = false,
-    askOverwrite = false,
-    type = SpriteSheetType.HORIZONTAL,
-    textureFilename = tmp_png,
-    dataFilename = tmp_json,
-    dataFormat = fmt,
-    listLayers = true,
-    listTags = true,
-    listSlices = true,
-  }
+  local restore_alert = nil
+  pcall(function()
+    restore_alert = app.preferences.gif.show_alert
+    app.preferences.gif.show_alert = false
+  end)
+  local ok_exp, exp_err = pcall(function()
+    app.command.ExportSpriteSheet{
+      ui = false,
+      askOverwrite = false,
+      type = SpriteSheetType.HORIZONTAL,
+      textureFilename = tmp_png,
+      dataFilename = tmp_json,
+      dataFormat = fmt,
+      listLayers = true,
+      listTags = true,
+      listSlices = true,
+    }
+  end)
+  if restore_alert ~= nil then
+    pcall(function() app.preferences.gif.show_alert = restore_alert end)
+  end
+  if not ok_exp then
+    return false, nil, { code = "EXPORT_FAILED", message = tostring(exp_err) }
+  end
 
   return true, {
     tempPng = tmp_png,
