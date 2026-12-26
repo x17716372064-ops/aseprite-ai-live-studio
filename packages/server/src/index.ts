@@ -73,6 +73,7 @@ server.tool(
     const res = await callBridge({
       method: "canvas.snapshot",
       targetSpriteId,
+      timeoutMs: 30_000,
       params: { frame, frames, compareSnapshot, scale: requestedScale },
     });
     const out = formatToolResult(res);

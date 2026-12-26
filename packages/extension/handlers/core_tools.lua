@@ -261,6 +261,9 @@ function M.pixel_lint(ctx, req)
   local orphans = {}
   local off_pal = {}
   local doubles = {}
+  local orphan_count = 0
+  local off_pal_count = 0
+  local doubles_count = 0
   local seen_colors = {}
   local color_counts = {}
   local unique_count = 0
@@ -280,8 +283,11 @@ function M.pixel_lint(ctx, req)
           seen_colors[hex] = true
           unique_count = unique_count + 1
         end
-        if pal and not pal_set[hex] and #off_pal < 50 then
-          off_pal[#off_pal + 1] = { x = x + ox, y = y + oy, color = hex }
+        if pal and not pal_set[hex] then
+          off_pal_count = off_pal_count + 1
+          if #off_pal < 50 then
+            off_pal[#off_pal + 1] = { x = x + ox, y = y + oy, color = hex }
+          end
         end
         -- Check 4-neighbor connectivity for isolated orphan pixels.
         local l = solid(x - 1, y)
@@ -289,14 +295,18 @@ function M.pixel_lint(ctx, req)
         local u = solid(x, y - 1)
         local d = solid(x, y + 1)
         local neighbors = (l and 1 or 0) + (r and 1 or 0) + (u and 1 or 0) + (d and 1 or 0)
-        if neighbors == 0 and #orphans < 50 then
-          orphans[#orphans + 1] = { x = x + ox, y = y + oy, color = hex }
+        if neighbors == 0 then
+          orphan_count = orphan_count + 1
+          if #orphans < 50 then
+            orphans[#orphans + 1] = { x = x + ox, y = y + oy, color = hex }
+          end
         end
         -- L-corner "double" heuristic: solid pixel on a diagonal edge with two adjacent solid neighbors and empty opposite diagonal.
         if (l and u and not r and not d and not solid(x + 1, y + 1)) or
            (r and u and not l and not d and not solid(x - 1, y + 1)) or
            (l and d and not r and not u and not solid(x + 1, y - 1)) or
            (r and d and not l and not u and not solid(x - 1, y - 1)) then
+          doubles_count = doubles_count + 1
           if #doubles < 50 then
             doubles[#doubles + 1] = { x = x + ox, y = y + oy }
           end
@@ -317,9 +327,9 @@ function M.pixel_lint(ctx, req)
     layer = layer.name,
     frame = frame_idx,
     uniqueColors = unique_count,
-    orphanCount = #orphans,
-    offPaletteCount = #off_pal,
-    doublesCount = #doubles,
+    orphanCount = orphan_count,
+    offPaletteCount = off_pal_count,
+    doublesCount = doubles_count,
     orphans = orphans,
     offPalette = off_pal,
     doubles = doubles,
