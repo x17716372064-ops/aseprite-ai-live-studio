@@ -149,7 +149,8 @@ function M.draw_pixels(ctx, req)
           local ch = row:sub(rx, rx)
           if ch == clear_char then
             if params.grid.overwriteTransparent then
-              ops[#ops + 1] = { x = ox + rx - 1, y = oy + ry - 1, encoded = 0 }
+              local clear_val = (spr.colorMode == ColorMode.INDEXED) and spr.transparentColor or 0
+              ops[#ops + 1] = { x = ox + rx - 1, y = oy + ry - 1, encoded = clear_val }
             end
           elseif encoded_legend[ch] ~= nil then
             ops[#ops + 1] = { x = ox + rx - 1, y = oy + ry - 1, encoded = encoded_legend[ch] }
@@ -168,7 +169,7 @@ function M.draw_pixels(ctx, req)
         if t == "line" then
           draw_line_pts(raw_pts, math.floor(s.x0), math.floor(s.y0), math.floor(s.x1), math.floor(s.y1), col)
         elseif t == "rect" then
-          draw_rect_pts(raw_pts, math.floor(s.x), math.floor(s.y), math.floor(s.w), math.floor(s.h), col, Boolean ~= nil and s.fill or (s.fill == true))
+          draw_rect_pts(raw_pts, math.floor(s.x), math.floor(s.y), math.floor(s.w), math.floor(s.h), col, s.fill == true)
         elseif t == "ellipse" then
           draw_ellipse_pts(raw_pts, math.floor(s.cx), math.floor(s.cy), math.floor(s.rx), math.floor(s.ry), col, s.fill == true)
         elseif t == "iso_tile" then
@@ -410,9 +411,9 @@ local function sanitize_key(s)
 end
 
 local function sprite_snapshot_dir(ctx, spr)
-  local base = ctx.get_runtime_dir() .. "\\snapshots"
+  local base = app.fs.joinPath(ctx.get_runtime_dir(), "snapshots")
   local doc_key = (spr.filename and spr.filename ~= "") and sanitize_key(spr.filename:lower()) or ("unsaved_" .. tostring(spr.id))
-  local dir = base .. "\\" .. doc_key
+  local dir = app.fs.joinPath(base, doc_key)
   app.fs.makeAllDirectories(dir)
   return dir
 end
@@ -568,7 +569,7 @@ function M.snapshot_manage(ctx, req)
 
   if action == "save" then
     local name = sanitize_key(params.name or ("snap_" .. tostring(os.time())))
-    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    local snap_path = app.fs.joinPath(dir, name .. ".aseprite")
     -- saveCopyAs must run OUTSIDE app.transaction to avoid lock/dirty issues.
     spr:saveCopyAs(snap_path)
     return true, {
@@ -582,7 +583,7 @@ function M.snapshot_manage(ctx, req)
     local files = app.fs.listFiles(dir)
     for _, f in ipairs(files) do
       if f:sub(-9) == ".aseprite" then
-        local full = dir .. "\\" .. f
+        local full = app.fs.joinPath(dir, f)
         items[#items + 1] = {
           name = f:sub(1, -10),
           path = full,
@@ -593,7 +594,7 @@ function M.snapshot_manage(ctx, req)
     return true, { dir = dir, count = #items, snapshots = items }, nil
   elseif action == "delete" then
     local name = sanitize_key(params.name)
-    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    local snap_path = app.fs.joinPath(dir, name .. ".aseprite")
     if not app.fs.isFile(snap_path) then
       return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. name }
     end
@@ -601,7 +602,7 @@ function M.snapshot_manage(ctx, req)
     return true, { deleted = name }, nil
   elseif action == "restore" then
     local name = sanitize_key(params.name)
-    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    local snap_path = app.fs.joinPath(dir, name .. ".aseprite")
     if not app.fs.isFile(snap_path) then
       return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. name }
     end
@@ -623,9 +624,9 @@ function M.canvas_snapshot(ctx, req)
   local scale = clamp(math.floor(tonumber(params.scale) or 8), 1, 32)
   local frame_idx = clamp(math.floor(tonumber(params.frame) or (app.activeFrame and app.activeFrame.frameNumber) or 1), 1, #spr.frames)
 
-  local out_dir = ctx.get_runtime_dir() .. "\\previews"
+  local out_dir = app.fs.joinPath(ctx.get_runtime_dir(), "previews")
   app.fs.makeAllDirectories(out_dir)
-  local out_path = out_dir .. "\\preview_" .. tostring(spr.id) .. "_" .. tostring(os.time()) .. "_" .. tostring(math.random(100, 999)) .. ".png"
+  local out_path = app.fs.joinPath(out_dir, "preview_" .. tostring(spr.id) .. "_" .. tostring(os.time()) .. "_" .. tostring(math.random(100, 999)) .. ".png")
 
   local flat
   local mode = "single"
@@ -633,7 +634,7 @@ function M.canvas_snapshot(ctx, req)
   -- Side-by-side Before/After comparison with a saved named snapshot.
   if type(params.compareSnapshot) == "string" and params.compareSnapshot ~= "" then
     local snap_dir = sprite_snapshot_dir(ctx, spr)
-    local snap_path = snap_dir .. "\\" .. sanitize_key(params.compareSnapshot) .. ".aseprite"
+    local snap_path = app.fs.joinPath(snap_dir, sanitize_key(params.compareSnapshot) .. ".aseprite")
     if not app.fs.isFile(snap_path) then
       return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. tostring(params.compareSnapshot) }
     end
@@ -691,11 +692,11 @@ function M.export_sheet(ctx, req)
   local spr, err = ctx.resolve_sprite(req.targetSpriteId)
   if not spr then return false, nil, err end
   local params = req.params or {}
-  local out_dir = ctx.get_runtime_dir() .. "\\exports"
+  local out_dir = app.fs.joinPath(ctx.get_runtime_dir(), "exports")
   app.fs.makeAllDirectories(out_dir)
   local stamp = tostring(os.time()) .. "_" .. tostring(math.random(100, 999))
-  local tmp_png = out_dir .. "\\sheet_" .. stamp .. ".png"
-  local tmp_json = out_dir .. "\\sheet_" .. stamp .. ".json"
+  local tmp_png = app.fs.joinPath(out_dir, "sheet_" .. stamp .. ".png")
+  local tmp_json = app.fs.joinPath(out_dir, "sheet_" .. stamp .. ".json")
 
   local fmt = params.format == "array" and SpriteSheetDataFormat.JSON_ARRAY or SpriteSheetDataFormat.JSON_HASH
   local restore_alert = nil
@@ -704,6 +705,8 @@ function M.export_sheet(ctx, req)
     app.preferences.gif.show_alert = false
   end)
   local ok_exp, exp_err = pcall(function()
+    -- ExportSpriteSheet always exports app.activeSprite, so switch explicitly (restored by preserving_site).
+    app.activeSprite = spr
     app.command.ExportSpriteSheet{
       ui = false,
       askOverwrite = false,

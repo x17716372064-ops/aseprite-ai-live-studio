@@ -124,14 +124,14 @@ end
 local function get_runtime_dir()
   local lad = os.getenv("LOCALAPPDATA")
   if lad and lad:match("^[%z\1-\127]*$") then
-    return lad .. "\\aseprite-ai-live-studio"
+    return app.fs.joinPath(lad, "aseprite-ai-live-studio")
   end
   local tmp = os.getenv("TEMP") or os.getenv("TMP") or "/tmp"
-  return tmp .. "/aseprite-ai-live-studio"
+  return app.fs.joinPath(tmp, "aseprite-ai-live-studio")
 end
 
 local function get_session_path()
-  return get_runtime_dir() .. "\\session.json"
+  return app.fs.joinPath(get_runtime_dir(), "session.json")
 end
 
 local function read_session()
@@ -573,9 +573,9 @@ local function handle_request(req)
     elseif req.method == "pixel.lint" then
       ok, result, err = core_tools.pixel_lint(tool_ctx, req)
     elseif req.method == "canvas.snapshot" then
-      ok, result, err = core_tools.canvas_snapshot(tool_ctx, req)
+      ok, result, err = preserving_site(function() return core_tools.canvas_snapshot(tool_ctx, req) end)
     elseif req.method == "export.sheet" then
-      ok, result, err = core_tools.export_sheet(tool_ctx, req)
+      ok, result, err = preserving_site(function() return core_tools.export_sheet(tool_ctx, req) end)
     elseif req.method == "snapshot.manage" or req.method == "draw.pixels" or req.method == "palette.manage" or req.method == "layer.manage" or req.method == "frame.manage" or req.method == "lua.exec" then
       if not state.allowRemoteEdit then
         ok, result, err = false, nil, {
