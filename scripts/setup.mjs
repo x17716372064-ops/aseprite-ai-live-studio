@@ -58,18 +58,33 @@ function configureCodex() {
     );
     if (updated === content) {
       log(`Codex config already up to date: ${cfgPath}`);
-      return;
+    } else {
+      content = updated;
+      log(`Updated [mcp_servers.aseprite] in ${cfgPath}`);
+      if (!dryRun) {
+        fs.mkdirSync(codexDir, { recursive: true });
+        fs.writeFileSync(cfgPath, content, "utf8");
+      }
     }
-    content = updated;
-    log(`Updated [mcp_servers.aseprite] in ${cfgPath}`);
   } else {
     content = (content.trimEnd() ? content.trimEnd() + "\n\n" : "") + block;
     log(`Added [mcp_servers.aseprite] to ${cfgPath}`);
+    if (!dryRun) {
+      fs.mkdirSync(codexDir, { recursive: true });
+      fs.writeFileSync(cfgPath, content, "utf8");
+    }
   }
 
-  if (!dryRun) {
-    fs.mkdirSync(codexDir, { recursive: true });
-    fs.writeFileSync(cfgPath, content, "utf8");
+  // Also install the Codex Skill so users can invoke it directly in chat via @ / $.
+  const skillSrc = path.join(root, "skills", "aseprite-pixel-craft", "SKILL.md");
+  const skillDstDir = path.join(codexDir, "skills", "aseprite-ai-live-studio");
+  const skillDst = path.join(skillDstDir, "SKILL.md");
+  if (fs.existsSync(skillSrc)) {
+    log(`Installed Codex skill: ${skillDst}`);
+    if (!dryRun) {
+      fs.mkdirSync(skillDstDir, { recursive: true });
+      fs.copyFileSync(skillSrc, skillDst);
+    }
   }
 }
 

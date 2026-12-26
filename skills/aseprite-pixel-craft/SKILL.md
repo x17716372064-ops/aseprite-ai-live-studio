@@ -1,6 +1,6 @@
 ---
-name: aseprite-pixel-craft
-description: 使用 Aseprite AI Live Studio MCP 工具在打开的 Aseprite 窗口中实时绘制、检查、编辑动画与导出精灵图集。
+name: aseprite-ai-live-studio
+description: 在打开的 Aseprite 窗口中实时绘制像素画、编辑多帧动画、Tilemap/等距视角、对比快照与导出 Unity/Godot 图集（非鼠标模拟）。
 ---
 
 # Aseprite AI Live Studio Skill
