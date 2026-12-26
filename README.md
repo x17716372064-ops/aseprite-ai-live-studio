@@ -16,7 +16,30 @@
   - `targetSpriteId` 防切标签页漂移、按 Sprite 串行队列、读写幂等分离、导出临时文件校验后原子替换；
   - Windows 中文路径防护、热重载防幽灵双连、`deadlineMs` 过期指令丢弃、防御型 RFC 8259 JSON 编解码。
 
-## 快速开始
+## ⚡ AI 一键安装
+
+### 方式一：直接复制这句话发给你的 AI（Codex / Claude Code / Cursor / Antigravity）
+
+> 请帮我克隆 `https://github.com/x17716372064-ops/aseprite-ai-live-studio.git`，在目录里运行 `npm run setup -- --client=codex`（如果你用的是 Cursor 或 Claude，可改成 `--client=cursor` / `--client=claude` / `--client=all`），帮我完成构建、安装 Aseprite 扩展并配置 MCP。
+
+### 方式二：终端一键脚本
+
+**Windows (PowerShell)**：
+```powershell
+git clone https://github.com/x17716372064-ops/aseprite-ai-live-studio.git; cd aseprite-ai-live-studio; npm run setup -- --client=all
+```
+
+**macOS / Linux**：
+```bash
+git clone https://github.com/x17716372064-ops/aseprite-ai-live-studio.git && cd aseprite-ai-live-studio && npm run setup -- --client=all
+```
+
+> 支持参数：`--client=codex`（默认）、`--client=cursor`、`--client=claude`、`--client=all`、`--dry-run`。  
+> 只需要单独安装 Aseprite 扩展包的用户，也可直接从 [GitHub Releases](https://github.com/x17716372064-ops/aseprite-ai-live-studio/releases) 下载 `aseprite-ai-live-studio.aseprite-extension`。
+
+---
+
+## 快速开始（手动）
 
 ### 1. 构建并安装扩展
 
