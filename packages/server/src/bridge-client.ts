@@ -108,6 +108,15 @@ export async function ensureBridgeDaemon(): Promise<SessionInfo> {
   throw new Error("Timed out waiting for Aseprite Bridge daemon to start.");
 }
 
+function isNoAsepriteConnected(result: BridgeResponse): boolean {
+  if (!result.ok && result.error?.code === "NO_ASEPRITE_CONNECTED") return true;
+  if (result.ok && result.result && typeof result.result === "object") {
+    const r = result.result as { connectedInstances?: number };
+    if (r.connectedInstances === 0) return true;
+  }
+  return false;
+}
+
 export async function callBridge(params: {
   method: BridgeMethod;
   targetSpriteId?: string;
@@ -140,8 +149,7 @@ export async function callBridge(params: {
   try {
     let result = await attempt();
     if (
-      !result.ok &&
-      result.error?.code === "NO_ASEPRITE_CONNECTED" &&
+      isNoAsepriteConnected(result) &&
       params.method !== "export.sheet" &&
       (await tryAutoLaunchAseprite(session))
     ) {

@@ -1,15 +1,48 @@
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { getRuntimeDir, normalizeWinPath } from "../session.js";
 
 const COMMON_ASEPRITE_PATHS = [
-  "E:\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
   "C:\\Program Files\\Aseprite\\aseprite.exe",
+  "C:\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
+  "D:\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
   "D:\\SteamLibrary\\steamapps\\common\\Aseprite\\aseprite.exe",
+  "E:\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
   "E:\\SteamLibrary\\steamapps\\common\\Aseprite\\aseprite.exe",
+  "F:\\Steam\\steamapps\\common\\Aseprite\\aseprite.exe",
+  "F:\\SteamLibrary\\steamapps\\common\\Aseprite\\aseprite.exe",
 ];
+
+function detectSteamAseprite(): string | null {
+  if (process.platform !== "win32") return null;
+  try {
+    const out = execFileSync("reg", ["query", "HKCU\\Software\\Valve\\Steam", "/v", "SteamPath"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 2000,
+    });
+    const m = out.match(/SteamPath\s+REG_SZ\s+(.+)/i);
+    if (!m) return null;
+    const steamRoot = path.normalize(m[1].trim());
+    const direct = path.join(steamRoot, "steamapps", "common", "Aseprite", "aseprite.exe");
+    if (fs.existsSync(direct)) return direct;
+    const vdfPath = path.join(steamRoot, "steamapps", "libraryfolders.vdf");
+    if (fs.existsSync(vdfPath)) {
+      const vdf = fs.readFileSync(vdfPath, "utf8");
+      const pathMatches = vdf.matchAll(/"path"\s+"([^"]+)"/gi);
+      for (const pm of pathMatches) {
+        const lib = pm[1].replace(/\\\\/g, "\\");
+        const candidate = path.join(lib, "steamapps", "common", "Aseprite", "aseprite.exe");
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    }
+  } catch {
+    // ignore registry errors
+  }
+  return null;
+}
 
 export function detectAsepriteExe(): string | null {
   const envPath = process.env.ASEPRITE_EXE_PATH;
@@ -17,6 +50,8 @@ export function detectAsepriteExe(): string | null {
   for (const p of COMMON_ASEPRITE_PATHS) {
     if (fs.existsSync(p)) return p;
   }
+  const steamFound = detectSteamAseprite();
+  if (steamFound) return steamFound;
   return null;
 }
 
