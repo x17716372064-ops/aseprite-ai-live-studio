@@ -3,8 +3,9 @@
   "displayName": "Aseprite AI Live Studio",
   "description": "让 AI 通过本地 WebSocket + MCP 在 Aseprite 内实时作画、动画编辑与自检",
   "version": "0.1.0",
+  "publisher": "x17716372064-ops",
   "author": {
-    "name": "Local Team"
+    "name": "x17716372064-ops"
   },
   "categories": [
     "Scripts"

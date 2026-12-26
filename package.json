@@ -8,7 +8,7 @@
     "packages/shared"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=packages/server",
     "dev": "npm run dev --workspace=packages/server"
   },
   "license": "MIT"

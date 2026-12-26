@@ -156,7 +156,7 @@ d:\项目\aseprite插件\
 - **多方案对比图（Contact Sheet / Before-After）**：`canvas_snapshot` 支持将当前帧与指定快照（或多个临时变体）拼成一张放大对比 PNG，一次回传即可直观拍板。
 
 ### 6.5 工程可靠性与安全防御（第 1~5 轮红蓝对抗定稿）
-- **防 CSWSH 与本地提权**：Bridge 强制拒绝任何携带非空 `Origin` 头的 WebSocket 握手；会话使用 256-bit 随机 Token，写入 `%LOCALAPPDATA%\aseprite-ai-live-studio\session.json`（走 `.tmp` → `renameSync` **原子写**，依赖 Windows 用户目录 NTFS ACL 而非无效的 `0o600`）；Aseprite 扩展不暴露任何监听端口。
+- **防 CSWSH 与本地提权**：Bridge 强制拒绝任何跨站 `Origin` 头的 WebSocket 握手（仅放行无 `Origin` 或严格匹配 `ws/http://127.0.0.1:<wsPort>` 的 Aseprite 内置客户端请求）；会话使用 256-bit 随机 Token，写入 `%LOCALAPPDATA%\aseprite-ai-live-studio\session.json`（走 `.tmp` → `renameSync` **原子写**，依赖 Windows 用户目录 NTFS ACL 而非无效的 `0o600`）；Aseprite 扩展不暴露任何监听端口。
 - **Token 脱敏与防间接提示词注入**：所有日志、错误响应与状态接口严禁回显 `token`；图层名、Tag 名、文件名、注释等外部文档元数据在 MCP Schema 中明确标识为不可信纯数据字段，不拼接进系统指令。
 - **独立守护 Bridge（解耦 stdio 生命周期）**：MCP Server 只是轻量客户端，端口未监听时以 `detached: true`（Windows `windowsHide: true`）拉起**独立 Bridge 守护进程**，以 OS 绑定 `127.0.0.1:28475` 作原子选举；单个 Codex/Claude 会话退出不会杀掉 Bridge。断线重连时扩展**必先重读 `session.json`** 避免旧 Token 死循环；握手强校验 `protocolVersion` / `serverVersion`；无活跃连接且无在途请求超过 10 分钟自动退出。
 - **多 Aseprite 实例与双键文档定位**：Bridge 为每个独立 Aseprite 进程分配 `instanceId`；单实例默认免填，多实例时 `targetSpriteId` 支持 `instanceId:spriteId` 复合键（有歧义立即报错列出全部实例与打开文档）。找不到目标时错误 `details` 直接返回当前 `sprites[]` 列表。Bridge 按 Sprite 维度加 FIFO 串行互斥队列。
