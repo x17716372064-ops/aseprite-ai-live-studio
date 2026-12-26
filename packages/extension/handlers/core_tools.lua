@@ -259,14 +259,22 @@ function M.pixel_lint(ctx, req)
   local ox, oy = cel.position.x, cel.position.y
   local orphans = {}
   local off_pal = {}
+  local doubles = {}
   local seen_colors = {}
+  local color_counts = {}
   local unique_count = 0
+
+  local function solid(x, y)
+    if x < 0 or y < 0 or x >= img.width or y >= img.height then return false end
+    return not is_transparent_pixel(spr, img:getPixel(x, y))
+  end
 
   for y = 0, img.height - 1 do
     for x = 0, img.width - 1 do
       local v = img:getPixel(x, y)
       if not is_transparent_pixel(spr, v) then
         local hex = pixel_to_hex(spr, v)
+        color_counts[hex] = (color_counts[hex] or 0) + 1
         if not seen_colors[hex] then
           seen_colors[hex] = true
           unique_count = unique_count + 1
@@ -275,17 +283,34 @@ function M.pixel_lint(ctx, req)
           off_pal[#off_pal + 1] = { x = x + ox, y = y + oy, color = hex }
         end
         -- Check 4-neighbor connectivity for isolated orphan pixels.
-        local neighbors = 0
-        if x > 0 and not is_transparent_pixel(spr, img:getPixel(x - 1, y)) then neighbors = neighbors + 1 end
-        if x + 1 < img.width and not is_transparent_pixel(spr, img:getPixel(x + 1, y)) then neighbors = neighbors + 1 end
-        if y > 0 and not is_transparent_pixel(spr, img:getPixel(x, y - 1)) then neighbors = neighbors + 1 end
-        if y + 1 < img.height and not is_transparent_pixel(spr, img:getPixel(x, y + 1)) then neighbors = neighbors + 1 end
+        local l = solid(x - 1, y)
+        local r = solid(x + 1, y)
+        local u = solid(x, y - 1)
+        local d = solid(x, y + 1)
+        local neighbors = (l and 1 or 0) + (r and 1 or 0) + (u and 1 or 0) + (d and 1 or 0)
         if neighbors == 0 and #orphans < 50 then
           orphans[#orphans + 1] = { x = x + ox, y = y + oy, color = hex }
+        end
+        -- L-corner "double" heuristic: solid pixel on a diagonal edge with two adjacent solid neighbors and empty opposite diagonal.
+        if (l and u and not r and not d and not solid(x + 1, y + 1)) or
+           (r and u and not l and not d and not solid(x - 1, y + 1)) or
+           (l and d and not r and not u and not solid(x + 1, y - 1)) or
+           (r and d and not l and not u and not solid(x - 1, y - 1)) then
+          if #doubles < 50 then
+            doubles[#doubles + 1] = { x = x + ox, y = y + oy }
+          end
         end
       end
     end
   end
+
+  local histogram = {}
+  for hex, cnt in pairs(color_counts) do
+    histogram[#histogram + 1] = { color = hex, count = cnt }
+  end
+  table.sort(histogram, function(a, b) return a.count > b.count end)
+  local top_hist = {}
+  for i = 1, math.min(16, #histogram) do top_hist[i] = histogram[i] end
 
   return true, {
     layer = layer.name,
@@ -293,8 +318,11 @@ function M.pixel_lint(ctx, req)
     uniqueColors = unique_count,
     orphanCount = #orphans,
     offPaletteCount = #off_pal,
+    doublesCount = #doubles,
     orphans = orphans,
     offPalette = off_pal,
+    doubles = doubles,
+    histogram = top_hist,
   }, nil
 end
 

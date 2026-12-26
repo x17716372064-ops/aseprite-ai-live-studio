@@ -86,17 +86,17 @@ args = ["d:/项目/aseprite插件/packages/server/dist/index.js"]
 | 工具 | 说明 |
 | :--- | :--- |
 | `studio_status` | 查询连接状态、实例 ID、打开文档列表、激活图层/帧、选区与前背景色 |
-| `canvas_inspect` | 读取文档元数据、图层树（含 `isLinked`/`isTilemap`）、Tag、调色板及小图紧凑字符网格 |
+| `canvas_inspect` | 读取文档元数据、图层树（含 `isLinked`/`isTilemap`）、Tag、调色板、`diffBounds` 手改感知及小图字符网格 |
 | `canvas_snapshot` | 渲染放大预览 PNG（支持单帧、多帧 `frames` Contact Sheet、`compareSnapshot` Before/After 并排对比图） |
-| `snapshot_manage` | 按需保存 / 列出 / 恢复 / 删除命名 `.aseprite` 磁盘快照 |
+| `snapshot_manage` | 按需保存 / 列出 / 恢复 / 删除命名 `.aseprite` 磁盘快照（自动 LRU 清理，上限 512MB） |
 | `draw_pixels` | 批量写入像素、紧凑字符网格或几何原语（`line`/`rect`/`ellipse`/`iso_tile`） |
-| `pixel_lint` | 可选只读体检（孤立像素、非调色板色、唯一色数） |
+| `pixel_lint` | 可选只读体检（孤立像素、非调色板色、双像素厚线 `doubles`、颜色直方图 `histogram`） |
 | `palette_manage` | 读取 / 替换 / 修改调色板颜色 |
 | `layer_manage` | 图层列表 / 新建（支持 Tilemap 与混合模式）/ 重命名 / 显隐与不透明度 / 删除 |
 | `frame_manage` | 帧列表 / 新增（空帧或复制） / 改时长 / 删除 / 添加动画 Tag / 洋葱皮开关 |
-| `export_sheet` | 导出 PNG 精灵图集 + JSON（`hash`/`array`），经校验后原子替换 |
+| `export_sheet` | 导出 PNG 图集 + JSON（`hash`/`array`），支持 **`engine: unity/godot`** 与无窗口 CLI 自动回退 |
 | `batch_run` | Headless `aseprite -b` 批处理（自动保护 Live 打开的同名文件） |
-| `exec_lua` | 完整 Aseprite 原生 Lua API + 辅助函数，带事务封装与指令预算熔断 |
+| `exec_lua` | 完整 Aseprite 原生 Lua API + 高速 Helper 库 **`H`**（描边/填充/色相偏移/抖动/Tilemap/选区等），带指令预算熔断 |
 
 ## 文档
 

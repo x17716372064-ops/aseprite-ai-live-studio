@@ -1,4 +1,6 @@
 import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -13,10 +15,60 @@ import {
   type InstanceSummary,
   type SessionInfo,
 } from "@aseprite-ai-live-studio/shared";
-import { generateToken, writeSessionAtomic, redactToken } from "./session.js";
+import { generateToken, getRuntimeDir, writeSessionAtomic, redactToken } from "./session.js";
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_PREVIEW_FILES = 40;
+const MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
+
+function cleanupTempArtifacts(): void {
+  const rt = getRuntimeDir();
+  // Keep newest MAX_PREVIEW_FILES previews.
+  try {
+    const prevDir = path.join(rt, "previews");
+    if (fs.existsSync(prevDir)) {
+      const files = fs
+        .readdirSync(prevDir)
+        .map((n) => {
+          const full = path.join(prevDir, n);
+          return { full, mtime: fs.statSync(full).mtimeMs };
+        })
+        .sort((a, b) => b.mtime - a.mtime);
+      for (const f of files.slice(MAX_PREVIEW_FILES)) {
+        try { fs.unlinkSync(f.full); } catch {}
+      }
+    }
+  } catch {}
+
+  // Enforce LRU cap on disk snapshots.
+  try {
+    const snapRoot = path.join(rt, "snapshots");
+    if (fs.existsSync(snapRoot)) {
+      const all: Array<{ full: string; mtime: number; size: number }> = [];
+      const walk = (d: string) => {
+        for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+          const full = path.join(d, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (entry.name.endsWith(".aseprite")) {
+            const st = fs.statSync(full);
+            all.push({ full, mtime: st.mtimeMs, size: st.size });
+          }
+        }
+      };
+      walk(snapRoot);
+      all.sort((a, b) => a.mtime - b.mtime);
+      let total = all.reduce((s, x) => s + x.size, 0);
+      for (const f of all) {
+        if (total <= MAX_SNAPSHOT_BYTES) break;
+        try {
+          fs.unlinkSync(f.full);
+          total -= f.size;
+        } catch {}
+      }
+    }
+  } catch {}
+}
 
 interface ConnectedClient {
   instanceId: string;
@@ -92,8 +144,10 @@ class AsepriteBridgeDaemon {
       startedAt: new Date().toISOString(),
     };
     writeSessionAtomic(session);
+    cleanupTempArtifacts();
 
     this.idleTimer = setInterval(() => {
+      cleanupTempArtifacts();
       if (
         this.clients.size === 0 &&
         this.pending.size === 0 &&

@@ -31,6 +31,13 @@ if not tools_ok then
 end
 log_ext("core_tools.lua loaded")
 
+local helpers_ok, H = pcall(dofile, app.fs.joinPath(base_dir, "lib/helpers.lua"))
+if not helpers_ok then
+  log_ext("FAILED to load helpers.lua: " .. tostring(helpers_ok))
+  H = {}
+end
+log_ext("helpers.lua loaded")
+
 -- Clean up any previous instance loaded in the same Aseprite session.
 if _G.__ASEPRITE_AI_LIVE_STUDIO__ then
   pcall(function() _G.__ASEPRITE_AI_LIVE_STUDIO__.shutdown() end)
@@ -53,7 +60,51 @@ local state = {
   heartbeatTick = 0,
   session = nil,
   dialog = nil,
+  baselines = {},
 }
+
+-- Record a lightweight memory baseline (for sprites <= 128x128) to detect manual user edits via diffBounds.
+local function capture_baseline(spr, frame_idx)
+  if not spr or spr.width > 128 or spr.height > 128 then return end
+  local fi = frame_idx or (app.activeFrame and app.activeFrame.frameNumber) or 1
+  if fi < 1 or fi > #spr.frames then return end
+  local flat = Image(spr.width, spr.height, ColorMode.RGB)
+  flat:drawSprite(spr, fi)
+  local key = tostring(spr.id) .. ":" .. tostring(fi)
+  state.baselines[key] = { epoch = state.connectionEpoch, image = flat }
+end
+
+local function compute_diff_bounds(spr, frame_idx)
+  if not spr or spr.width > 128 or spr.height > 128 then return nil end
+  local key = tostring(spr.id) .. ":" .. tostring(frame_idx)
+  local base = state.baselines[key]
+  if not base or base.epoch ~= state.connectionEpoch then return nil end
+  local old_img = base.image
+  if old_img.width ~= spr.width or old_img.height ~= spr.height then return nil end
+  local cur_img = Image(spr.width, spr.height, ColorMode.RGB)
+  cur_img:drawSprite(spr, frame_idx)
+  local min_x, min_y, max_x, max_y = 1e9, 1e9, -1e9, -1e9
+  local changed = 0
+  for y = 0, spr.height - 1 do
+    for x = 0, spr.width - 1 do
+      if old_img:getPixel(x, y) ~= cur_img:getPixel(x, y) then
+        changed = changed + 1
+        if x < min_x then min_x = x end
+        if y < min_y then min_y = y end
+        if x > max_x then max_x = x end
+        if y > max_y then max_y = y end
+      end
+    end
+  end
+  if changed == 0 then return { changedPixels = 0 } end
+  return {
+    changedPixels = changed,
+    x = min_x,
+    y = min_y,
+    w = max_x - min_x + 1,
+    h = max_y - min_y + 1,
+  }
+end
 
 local function get_runtime_dir()
   local lad = os.getenv("LOCALAPPDATA")
@@ -322,6 +373,7 @@ local function handle_canvas_inspect(req)
     paletteSample = pal_hex,
     fgColor = app.fgColor and color_to_hex(app.fgColor) or nil,
     bgColor = app.bgColor and color_to_hex(app.bgColor) or nil,
+    diffBounds = compute_diff_bounds(spr, frame_idx),
   }
 
   if params.includeGrid and cel and not layer.isTilemap then
@@ -399,6 +451,7 @@ local function handle_lua_exec(req)
   local max_instr = tonumber(req.maxInstructions) or DEFAULT_INSTRUCTIONS
   local env = setmetatable({
     sprite = spr,
+    H = H,
     ensureCel = ensure_cel,
     putCanvasPixel = put_canvas_pixel,
     getCanvasPixel = get_canvas_pixel,
@@ -452,6 +505,7 @@ local function handle_lua_exec(req)
   end
 
   app.refresh()
+  capture_baseline(spr, app.activeFrame and app.activeFrame.frameNumber or 1)
   return true, {
     value = run_result,
     elapsedMs = elapsed_ms,
@@ -510,6 +564,10 @@ local function handle_request(req)
         ok, result, err = core_tools.snapshot_manage(tool_ctx, req)
       elseif req.method == "draw.pixels" then
         ok, result, err = core_tools.draw_pixels(tool_ctx, req)
+        if ok then
+          local s = resolve_sprite(req.targetSpriteId)
+          capture_baseline(s, (req.params and req.params.frame) or (app.activeFrame and app.activeFrame.frameNumber) or 1)
+        end
       elseif req.method == "palette.manage" then
         ok, result, err = core_tools.palette_manage(tool_ctx, req)
       elseif req.method == "layer.manage" then
@@ -588,6 +646,8 @@ local function connect_ws()
         if msg.type == "welcome" then
           log_ext("ws WELCOME epoch=" .. tostring(msg.connectionEpoch))
           state.connectionEpoch = msg.connectionEpoch or (state.connectionEpoch + 1)
+          -- Clear in-memory diff baselines on every new connection epoch.
+          state.baselines = {}
         elseif msg.type == "request" then
           handle_request(msg)
         end

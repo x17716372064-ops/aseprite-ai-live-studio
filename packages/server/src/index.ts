@@ -5,10 +5,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { callBridge, ensureBridgeDaemon, formatToolResult } from "./bridge-client.js";
 import { atomicCopyAndVerify, runHeadlessBatch } from "./cli/aseprite-cli.js";
+import { writeGodotSpriteFrames, writeUnityMeta } from "./cli/exporters.js";
 
 const server = new McpServer({
   name: "aseprite-ai-live-studio",
-  version: "0.2.0",
+  version: "0.3.0",
 });
 
 // 1. studio_status
@@ -248,22 +249,54 @@ server.tool(
     )
 );
 
-// 9. export_sheet
+// 10. export_sheet (Live or headless fallback + optional Unity .meta / Godot .tres)
 server.tool(
   "export_sheet",
-  "Export the live sprite sheet (PNG + JSON hash/array) via temp files, verified for non-zero bytes & valid JSON before atomically replacing target paths.",
+  "Export a sprite sheet (PNG + JSON hash/array) via temp files, verified for non-zero bytes & valid JSON before atomically replacing target paths. Optional engine='unity' (.meta) or 'godot' (.tres). Supports offline inputFile fallback via headless aseprite -b.",
   {
     targetSpriteId: z.string().optional(),
+    inputFile: z.string().optional().describe("Optional .aseprite file for headless fallback when no Live window is open."),
     outputPng: z.string().describe("Target PNG output path (supports Unicode paths)."),
     outputJson: z.string().optional().describe("Optional target JSON metadata path."),
     format: z.enum(["hash", "array"]).optional(),
+    engine: z.enum(["unity", "godot"]).optional().describe("Optional engine metadata exporter."),
   },
-  async ({ targetSpriteId, outputPng, outputJson, format }) => {
-    const res = await callBridge({
+  async ({ targetSpriteId, inputFile, outputPng, outputJson, format, engine }) => {
+    const chosenFmt = format ?? "hash";
+    let res = await callBridge({
       method: "export.sheet",
       targetSpriteId,
-      params: { format: format ?? "hash" },
+      params: { format: chosenFmt },
     });
+
+    // Dual-mode fallback: if no live Aseprite and inputFile is given, use headless CLI.
+    if (!res.ok && inputFile && res.error?.code === "NO_ASEPRITE_CONNECTED") {
+      const jsonTarget = outputJson ?? outputPng.replace(/\.png$/i, ".json");
+      const cliRes = await runHeadlessBatch({
+        inputFile,
+        outputFile: outputPng,
+        openLiveFilenames: [],
+        extraArgs: [
+          "--sheet",
+          outputPng,
+          "--data",
+          jsonTarget,
+          "--format",
+          chosenFmt === "array" ? "json-array" : "json-hash",
+          "--list-layers",
+          "--list-tags",
+        ],
+      });
+      if (!cliRes.ok) return formatToolResult(cliRes);
+      let engineFile: string | undefined;
+      if (engine === "unity" && fs.existsSync(jsonTarget)) engineFile = writeUnityMeta(outputPng, jsonTarget);
+      if (engine === "godot" && fs.existsSync(jsonTarget)) engineFile = writeGodotSpriteFrames(outputPng, jsonTarget);
+      return formatToolResult({
+        ok: true,
+        result: { mode: "headless_cli", outputPng: path.resolve(outputPng), outputJson: path.resolve(jsonTarget), engineFile },
+      });
+    }
+
     if (!res.ok || !res.result || typeof res.result !== "object") {
       return formatToolResult(res);
     }
@@ -274,8 +307,14 @@ server.tool(
     };
     const pngCheck = atomicCopyAndVerify(tempPng, outputPng);
     let jsonCheck: { ok: boolean; bytes: number; error?: string } | undefined;
-    if (pngCheck.ok && outputJson) {
-      jsonCheck = atomicCopyAndVerify(tempJson, outputJson, { parseJson: true });
+    const effectiveJsonPath = outputJson ?? (engine ? outputPng.replace(/\.png$/i, ".json") : undefined);
+    if (pngCheck.ok && effectiveJsonPath) {
+      jsonCheck = atomicCopyAndVerify(tempJson, effectiveJsonPath, { parseJson: true });
+    }
+    let engineFile: string | undefined;
+    if (pngCheck.ok && effectiveJsonPath && jsonCheck?.ok) {
+      if (engine === "unity") engineFile = writeUnityMeta(outputPng, effectiveJsonPath);
+      if (engine === "godot") engineFile = writeGodotSpriteFrames(outputPng, effectiveJsonPath);
     }
     try {
       if (fs.existsSync(tempPng)) fs.unlinkSync(tempPng);
@@ -295,11 +334,13 @@ server.tool(
     return formatToolResult({
       ok: true,
       result: {
+        mode: "live",
         outputPng: path.resolve(outputPng),
         pngBytes: pngCheck.bytes,
-        outputJson: outputJson ? path.resolve(outputJson) : undefined,
+        outputJson: effectiveJsonPath ? path.resolve(effectiveJsonPath) : undefined,
         jsonBytes: jsonCheck?.bytes,
-        format: format ?? "hash",
+        engineFile: engineFile ? path.resolve(engineFile) : undefined,
+        format: chosenFmt,
         frameCount,
       },
     });
@@ -340,10 +381,10 @@ server.tool(
   }
 );
 
-// 11. exec_lua (full native API escape hatch with budget guard)
+// 11. exec_lua (full native API + H helper stdlib escape hatch with budget guard)
 server.tool(
   "exec_lua",
-  "Execute Lua directly inside live Aseprite with full native API (app, Sprite, Image, Layer, Frame, Palette, Tilemap) and helpers (ensureCel, putCanvasPixel, getCanvasPixel, parseColor). Wrapped in app.transaction unless transactionName is null.",
+  "Execute Lua directly inside live Aseprite with full native API and built-in helper library H (H.floodFill, H.outline, H.hueShift, H.replaceColor, H.dither, H.flip, H.histogram, H.selectRect, H.clearSelection, H.tileSet, H.tileFill) plus ensureCel/putCanvasPixel/getCanvasPixel/parseColor.",
   {
     code: z.string(),
     targetSpriteId: z.string().optional(),

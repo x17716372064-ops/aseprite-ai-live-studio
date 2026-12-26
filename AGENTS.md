@@ -8,17 +8,17 @@
 
 ## 可用 MCP 工具（12 个）
 - `studio_status` — 查询连接状态、实例 ID、打开文档列表、激活图层/帧、选区边界与前背景色。
-- `canvas_inspect` — 读取文档元数据（尺寸、`colorMode`、`transparentColor`、图层树含 `isLinked`/`isTilemap`、Tag、调色板）。小区域（≤32×32）可设 `includeGrid: true` 读取紧凑字符网格。
+- `canvas_inspect` — 读取文档元数据（尺寸、`colorMode`、`transparentColor`、图层树含 `isLinked`/`isTilemap`、Tag、调色板、**`diffBounds` 手改感知**）。小区域（≤32×32）可设 `includeGrid: true` 读取紧凑字符网格。
 - `canvas_snapshot` — 渲染放大 PNG 预览（支持单帧、多帧 `frames` Contact Sheet、以及 `compareSnapshot` 并排 Before/After 对比图；传 `includeImage: true` 附带内联 Base64）。
 - `snapshot_manage` — 按需磁盘语义快照（`save`/`list`/`restore`/`delete`，存纯 ASCII 临时目录且在事务外执行）。
 - `draw_pixels` — 在 Sprite 画布坐标系下批量写入像素、紧凑字符网格或几何原语（`line`/`rect`/`ellipse`/`iso_tile`），单次 Undo 事务。
-- `pixel_lint` — 可选只读体检，返回孤立像素、非调色板色与唯一色数。
+- `pixel_lint` — 可选只读体检，返回孤立像素、非调色板色、双像素厚线/L形转角（`doubles`）、颜色直方图（`histogram`）与唯一色数。
 - `palette_manage` — `get` / `set` / `set_color`。
 - `layer_manage` — `list` / `create`（含 `tilemap` 与 `blendMode`）/ `rename` / `update` / `delete`。
 - `frame_manage` — `list` / `add` / `set_duration` / `delete` / `add_tag` / `onion_skin`。
-- `export_sheet` — 导出 PNG 精灵图集 + JSON（`hash` 或 `array`），经临时文件校验后原子替换目标路径。
+- `export_sheet` — 导出 PNG 精灵图集 + JSON（`hash`/`array`），支持可选 **`engine: "unity" | "godot"`** 自动生成 `.meta` / `.tres`，支持 `inputFile` 无窗口 CLI 自动回退。
 - `batch_run` — 走 Headless `aseprite -b` 处理离线批处理任务；会自动拦截覆写当前 Live 打开的同名文件。
-- `exec_lua` — 完整开放 Aseprite 原生 Lua API（`app`/`Sprite`/`Image`/`Layer`/`Frame`/`Palette`/`Tilemap`）+ 辅助函数 `ensureCel`/`putCanvasPixel`/`getCanvasPixel`/`parseColor`。
+- `exec_lua` — 完整开放 Aseprite 原生 Lua API + 高速 Helper 标准库 **`H`**（`H.floodFill`、`H.outline`、`H.hueShift`、`H.replaceColor`、`H.dither`、`H.flip`、`H.histogram`、`H.selectRect`、`H.clearSelection`、`H.tileSet`、`H.tileFill`）+ `ensureCel`/`putCanvasPixel`/`getCanvasPixel`/`parseColor`。
 
 ## Aseprite API 踩坑避雷
 1. **防切标签页漂移**：写操作尽量传 `targetSpriteId`（多开 Aseprite 实例时必传 `instanceId:spriteId`）。
