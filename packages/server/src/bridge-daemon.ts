@@ -84,6 +84,7 @@ interface ConnectedClient {
 
 interface PendingRequest {
   id: string;
+  instanceId: string;
   method: BridgeMethod;
   isReadOnly: boolean;
   deadlineMs: number;
@@ -305,12 +306,16 @@ class AsepriteBridgeDaemon {
     });
 
     ws.on("close", () => {
-      if (boundClient && this.clients.get(boundClient.instanceId)?.ws === ws) {
-        this.clients.delete(boundClient.instanceId);
-        this.log(`Aseprite disconnected: ${boundClient.instanceId}`);
+      const isActiveSocket = boundClient && this.clients.get(boundClient.instanceId)?.ws === ws;
+      if (!isActiveSocket || !boundClient) {
+        return;
       }
-      // Reject pending mutating calls with UNKNOWN_OUTCOME (never blindly replay).
+      const closedId = boundClient.instanceId;
+      this.clients.delete(closedId);
+      this.log(`Aseprite disconnected: ${closedId}`);
+      // Only reject pending calls belonging to THIS closed active instance.
       for (const [id, req] of this.pending.entries()) {
+        if (req.instanceId !== closedId) continue;
         this.pending.delete(id);
         clearTimeout(req.timer);
         req.resolve({
@@ -514,6 +519,7 @@ class AsepriteBridgeDaemon {
 
       this.pending.set(req.id, {
         id: req.id,
+        instanceId: client.instanceId,
         method: req.method,
         isReadOnly: isReadOnlyMethod(req.method),
         deadlineMs: req.deadlineMs ?? Date.now() + timeoutMs,

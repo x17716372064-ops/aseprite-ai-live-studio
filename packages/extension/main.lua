@@ -536,10 +536,15 @@ local function handle_lua_exec(req)
   }, nil
 end
 
+local function send_json_on(ws, obj)
+  if not ws then return end
+  local encoded = json.encode(obj)
+  pcall(function() ws:sendText(encoded) end)
+end
+
 local function send_json(obj)
   if not state.ws or not state.connected then return end
-  local encoded = json.encode(obj)
-  pcall(function() state.ws:sendText(encoded) end)
+  send_json_on(state.ws, obj)
 end
 
 local function handle_request(req)
@@ -655,17 +660,21 @@ local function connect_ws()
 
   local url = string.format("ws://%s:%d", session.wsHost or "127.0.0.1", session.wsPort)
   log_ext("connect_ws: connecting to " .. url .. " (gen=" .. tostring(gen) .. ")")
-  local ws = WebSocket{
+  local ws
+  ws = WebSocket{
     url = url,
     deflate = false,
     onreceive = function(mt, data)
       if gen ~= state.wsGeneration then return end
       if mt == WebSocketMessageType.OPEN then
         log_ext("ws OPEN (gen=" .. tostring(gen) .. ")")
+        -- Always re-bind state.ws to this live socket before sending hello
+        -- (Aseprite may emit CLOSE then immediately OPEN on the same object).
+        state.ws = ws
         state.connected = true
         state.reconnectTicks = 0
         state.lastError = ""
-        send_json({
+        send_json_on(ws, {
           type = "hello",
           token = session.token,
           clientInstanceId = state.instanceId,
@@ -685,8 +694,11 @@ local function connect_ws()
         end
       elseif mt == WebSocketMessageType.CLOSE then
         log_ext("ws CLOSE (gen=" .. tostring(gen) .. ") data=" .. tostring(data))
-        state.connected = false
-        state.ws = nil
+        if state.ws == ws then
+          state.connected = false
+          state.ws = nil
+          state.nextReconnectAt = os.time() + 1
+        end
       else
         log_ext("ws event mt=" .. tostring(mt) .. " data=" .. tostring(data))
       end

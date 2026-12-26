@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -16,24 +16,45 @@ export const COMPACT_MODE =
 const MAX_TEXT_BYTES = COMPACT_MODE ? 12 * 1024 : 16 * 1024;
 let lastAutoLaunchAt = 0;
 
+function isAsepriteProcessRunning(): boolean {
+  try {
+    if (process.platform === "win32") {
+      const out = execFileSync("tasklist", ["/FI", "IMAGENAME eq aseprite.exe", "/NH"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 2000,
+      });
+      return out.toLowerCase().includes("aseprite.exe");
+    }
+    execFileSync("pgrep", ["-x", "aseprite"], { stdio: "ignore", timeout: 2000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function tryAutoLaunchAseprite(session: SessionInfo): Promise<boolean> {
   if (process.env.ASEPRITE_AUTO_LAUNCH === "0" || process.env.ASEPRITE_AUTO_LAUNCH === "false") {
     return false;
   }
-  // Avoid launch storms if extension isn't installed or user keeps closing Aseprite.
-  if (Date.now() - lastAutoLaunchAt < 60_000) return false;
-  const exe = detectAsepriteExe();
-  if (!exe) return false;
+  const alreadyRunning = isAsepriteProcessRunning();
+  if (!alreadyRunning) {
+    // Avoid launch storms if extension isn't installed or user keeps closing Aseprite.
+    if (Date.now() - lastAutoLaunchAt < 60_000) return false;
+    const exe = detectAsepriteExe();
+    if (!exe) return false;
 
-  lastAutoLaunchAt = Date.now();
-  try {
-    const child = spawn(exe, [], { detached: true, stdio: "ignore" });
-    child.unref();
-  } catch {
-    return false;
+    lastAutoLaunchAt = Date.now();
+    try {
+      const child = spawn(exe, [], { detached: true, stdio: "ignore" });
+      child.unref();
+    } catch {
+      return false;
+    }
   }
 
-  const deadline = Date.now() + 12_000;
+  // Wait for running or newly-launched Aseprite to (re)connect.
+  const deadline = Date.now() + (alreadyRunning ? 6_000 : 12_000);
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 300));
     try {
