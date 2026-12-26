@@ -354,6 +354,41 @@ function M.palette_manage(ctx, req)
   return false, nil, { code = "BAD_ACTION", message = "Unsupported palette action: " .. tostring(action) }
 end
 
+local function blend_mode_from_str(name)
+  if not name then return nil end
+  local k = tostring(name):lower()
+  local map = {
+    normal = BlendMode.NORMAL,
+    multiply = BlendMode.MULTIPLY,
+    screen = BlendMode.SCREEN,
+    overlay = BlendMode.OVERLAY,
+    darken = BlendMode.DARKEN,
+    lighten = BlendMode.LIGHTEN,
+    color_dodge = BlendMode.COLOR_DODGE,
+    color_burn = BlendMode.COLOR_BURN,
+    hard_light = BlendMode.HARD_LIGHT,
+    soft_light = BlendMode.SOFT_LIGHT,
+    difference = BlendMode.DIFFERENCE,
+    exclusion = BlendMode.EXCLUSION,
+    addition = BlendMode.ADDITION,
+    subtract = BlendMode.SUBTRACT,
+    divide = BlendMode.DIVIDE,
+  }
+  return map[k]
+end
+
+local function sanitize_key(s)
+  return tostring(s or "default"):gsub("[^%w%-_]", "_"):sub(1, 48)
+end
+
+local function sprite_snapshot_dir(ctx, spr)
+  local base = ctx.get_runtime_dir() .. "\\snapshots"
+  local doc_key = (spr.filename and spr.filename ~= "") and sanitize_key(spr.filename:lower()) or ("unsaved_" .. tostring(spr.id))
+  local dir = base .. "\\" .. doc_key
+  app.fs.makeAllDirectories(dir)
+  return dir
+end
+
 function M.layer_manage(ctx, req)
   local spr, err = ctx.resolve_sprite(req.targetSpriteId)
   if not spr then return false, nil, err end
@@ -364,15 +399,31 @@ function M.layer_manage(ctx, req)
     return true, { layers = ctx.serialize_layers(spr.layers) }, nil
   elseif action == "create" then
     local name = tostring(params.name or ("Layer " .. tostring(#spr.layers + 1)))
+    local is_tilemap = params.tilemap == true
+    local created_layer = nil
     app.transaction(req.transactionName or "AI Create Layer", function()
-      local l = spr:newLayer()
+      local l
+      if is_tilemap then
+        app.activeSprite = spr
+        app.command.NewLayer{ tilemap = true, name = name }
+        l = app.activeLayer
+      else
+        l = spr:newLayer()
+      end
       l.name = name
       if params.opacity ~= nil then l.opacity = clamp(math.floor(tonumber(params.opacity)), 0, 255) end
-      if params.visible ~= nil then l.isVisible = Boolean ~= nil and params.visible or (params.visible == true) end
+      if params.visible ~= nil then l.isVisible = (params.visible == true) end
+      local bm = blend_mode_from_str(params.blendMode)
+      if bm then l.blendMode = bm end
       app.activeLayer = l
+      created_layer = l
     end)
     app.refresh()
-    return true, { name = name, layers = ctx.serialize_layers(spr.layers) }, nil
+    return true, {
+      name = name,
+      isTilemap = created_layer and created_layer.isTilemap or false,
+      layers = ctx.serialize_layers(spr.layers),
+    }, nil
   elseif action == "rename" then
     local l = ctx.find_layer(spr, params.layer)
     if not l then return false, nil, { code = "BAD_LAYER", message = "Layer not found." } end
@@ -388,6 +439,8 @@ function M.layer_manage(ctx, req)
       if params.visible ~= nil then l.isVisible = (params.visible == true) end
       if params.opacity ~= nil then l.opacity = clamp(math.floor(tonumber(params.opacity)), 0, 255) end
       if params.editable ~= nil then l.isEditable = (params.editable == true) end
+      local bm = blend_mode_from_str(params.blendMode)
+      if bm then l.blendMode = bm end
     end)
     app.refresh()
     return true, { name = l.name, isVisible = l.isVisible, opacity = l.opacity }, nil
@@ -463,9 +516,76 @@ function M.frame_manage(ctx, req)
       t.name = name
     end)
     return true, { name = name, from = from_f, to = to_f }, nil
+  elseif action == "onion_skin" then
+    local enabled = params.enabled == true
+    local ok_cmd = pcall(function()
+      app.preferences.document(spr).onionskin.active = enabled
+    end)
+    if not ok_cmd then
+      pcall(function() app.command.ShowOnionSkin() end)
+    end
+    app.refresh()
+    return true, { onionSkin = enabled }, nil
   end
 
   return false, nil, { code = "BAD_ACTION", message = "Unsupported frame action: " .. tostring(action) }
+end
+
+function M.snapshot_manage(ctx, req)
+  local spr, err = ctx.resolve_sprite(req.targetSpriteId)
+  if not spr then return false, nil, err end
+  local params = req.params or {}
+  local action = params.action or "list"
+  local dir = sprite_snapshot_dir(ctx, spr)
+
+  if action == "save" then
+    local name = sanitize_key(params.name or ("snap_" .. tostring(os.time())))
+    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    -- saveCopyAs must run OUTSIDE app.transaction to avoid lock/dirty issues.
+    spr:saveCopyAs(snap_path)
+    return true, {
+      name = name,
+      path = snap_path,
+      frameCount = #spr.frames,
+      savedAt = os.date("%Y-%m-%dT%H:%M:%S"),
+    }, nil
+  elseif action == "list" then
+    local items = {}
+    local files = app.fs.listFiles(dir)
+    for _, f in ipairs(files) do
+      if f:sub(-9) == ".aseprite" then
+        local full = dir .. "\\" .. f
+        items[#items + 1] = {
+          name = f:sub(1, -10),
+          path = full,
+          sizeBytes = app.fs.fileSize(full),
+        }
+      end
+    end
+    return true, { dir = dir, count = #items, snapshots = items }, nil
+  elseif action == "delete" then
+    local name = sanitize_key(params.name)
+    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    if not app.fs.isFile(snap_path) then
+      return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. name }
+    end
+    os.remove(snap_path)
+    return true, { deleted = name }, nil
+  elseif action == "restore" then
+    local name = sanitize_key(params.name)
+    local snap_path = dir .. "\\" .. name .. ".aseprite"
+    if not app.fs.isFile(snap_path) then
+      return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. name }
+    end
+    local restored = app.open(snap_path)
+    return true, {
+      restored = name,
+      openedAsSpriteId = restored and restored.id or nil,
+      path = snap_path,
+    }, nil
+  end
+
+  return false, nil, { code = "BAD_ACTION", message = "Unsupported snapshot action: " .. tostring(action) }
 end
 
 function M.canvas_snapshot(ctx, req)
@@ -479,14 +599,53 @@ function M.canvas_snapshot(ctx, req)
   app.fs.makeAllDirectories(out_dir)
   local out_path = out_dir .. "\\preview_" .. tostring(spr.id) .. "_" .. tostring(os.time()) .. "_" .. tostring(math.random(100, 999)) .. ".png"
 
-  local flat = Image(spr.width, spr.height, ColorMode.RGB)
-  flat:drawSprite(spr, frame_idx)
+  local flat
+  local mode = "single"
+
+  -- Side-by-side Before/After comparison with a saved named snapshot.
+  if type(params.compareSnapshot) == "string" and params.compareSnapshot ~= "" then
+    local snap_dir = sprite_snapshot_dir(ctx, spr)
+    local snap_path = snap_dir .. "\\" .. sanitize_key(params.compareSnapshot) .. ".aseprite"
+    if not app.fs.isFile(snap_path) then
+      return false, nil, { code = "SNAPSHOT_NOT_FOUND", message = "Snapshot not found: " .. tostring(params.compareSnapshot) }
+    end
+    local prev_spr = Sprite{ fromFile = snap_path }
+    local gap = 2
+    local w = prev_spr.width + gap + spr.width
+    local h = math.max(prev_spr.height, spr.height)
+    flat = Image(w, h, ColorMode.RGB)
+    local left_img = Image(prev_spr.width, prev_spr.height, ColorMode.RGB)
+    left_img:drawSprite(prev_spr, clamp(frame_idx, 1, #prev_spr.frames))
+    local right_img = Image(spr.width, spr.height, ColorMode.RGB)
+    right_img:drawSprite(spr, frame_idx)
+    flat:drawImage(left_img, Point(0, 0))
+    flat:drawImage(right_img, Point(prev_spr.width + gap, 0))
+    prev_spr:close()
+    mode = "compare_snapshot"
+  -- Contact sheet across multiple frames.
+  elseif type(params.frames) == "table" and #params.frames > 1 then
+    local gap = 2
+    local count = math.min(#params.frames, 12)
+    flat = Image(spr.width * count + gap * (count - 1), spr.height, ColorMode.RGB)
+    for i = 1, count do
+      local fi = clamp(math.floor(tonumber(params.frames[i]) or 1), 1, #spr.frames)
+      local fimg = Image(spr.width, spr.height, ColorMode.RGB)
+      fimg:drawSprite(spr, fi)
+      flat:drawImage(fimg, Point((i - 1) * (spr.width + gap), 0))
+    end
+    mode = "contact_sheet"
+  else
+    flat = Image(spr.width, spr.height, ColorMode.RGB)
+    flat:drawSprite(spr, frame_idx)
+  end
+
   if scale > 1 then
-    flat:resize(spr.width * scale, spr.height * scale)
+    flat:resize(flat.width * scale, flat.height * scale)
   end
   flat:saveAs(out_path)
 
   return true, {
+    mode = mode,
     path = out_path,
     width = flat.width,
     height = flat.height,

@@ -500,12 +500,14 @@ local function handle_request(req)
       ok, result, err = core_tools.canvas_snapshot(tool_ctx, req)
     elseif req.method == "export.sheet" then
       ok, result, err = core_tools.export_sheet(tool_ctx, req)
-    elseif req.method == "draw.pixels" or req.method == "palette.manage" or req.method == "layer.manage" or req.method == "frame.manage" or req.method == "lua.exec" then
+    elseif req.method == "snapshot.manage" or req.method == "draw.pixels" or req.method == "palette.manage" or req.method == "layer.manage" or req.method == "frame.manage" or req.method == "lua.exec" then
       if not state.allowRemoteEdit then
         ok, result, err = false, nil, {
           code = "REMOTE_EDIT_DISABLED",
           message = "Remote editing is disabled in Aseprite.",
         }
+      elseif req.method == "snapshot.manage" then
+        ok, result, err = core_tools.snapshot_manage(tool_ctx, req)
       elseif req.method == "draw.pixels" then
         ok, result, err = core_tools.draw_pixels(tool_ctx, req)
       elseif req.method == "palette.manage" then

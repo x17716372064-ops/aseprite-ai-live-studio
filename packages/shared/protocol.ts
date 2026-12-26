@@ -5,13 +5,14 @@
 export const DEFAULT_WS_HOST = "127.0.0.1";
 export const DEFAULT_WS_PORT = 28475;
 export const DEFAULT_RPC_PORT = 28476;
-export const PROTOCOL_VERSION = "0.1.0";
-export const SERVER_VERSION = "0.1.0";
+export const PROTOCOL_VERSION = "0.2.0";
+export const SERVER_VERSION = "0.2.0";
 
 export type BridgeMethod =
   | "studio.status"
   | "canvas.inspect"
   | "canvas.snapshot"
+  | "snapshot.manage"
   | "draw.pixels"
   | "pixel.lint"
   | "palette.manage"

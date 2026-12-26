@@ -8,7 +8,7 @@ import { atomicCopyAndVerify, runHeadlessBatch } from "./cli/aseprite-cli.js";
 
 const server = new McpServer({
   name: "aseprite-ai-live-studio",
-  version: "0.1.0",
+  version: "0.2.0",
 });
 
 // 1. studio_status
@@ -53,21 +53,23 @@ server.tool(
     )
 );
 
-// 3. canvas_snapshot
+// 3. canvas_snapshot (single frame, multi-frame contact sheet, or Before/After snapshot diff)
 server.tool(
   "canvas_snapshot",
-  "Render an upscaled PNG preview of a frame via a pure ASCII temp file. Returns path and optionally inline base64 PNG when includeImage=true.",
+  "Render an upscaled PNG preview via a pure ASCII temp file. Supports single frame, multi-frame contact sheet (`frames`), or side-by-side Before/After comparison (`compareSnapshot`). Set includeImage=true to attach inline base64 PNG.",
   {
     targetSpriteId: z.string().optional(),
     frame: z.number().int().min(1).optional(),
+    frames: z.array(z.number().int().min(1)).max(12).optional(),
+    compareSnapshot: z.string().optional().describe("Saved snapshot name to compare side-by-side (left=snapshot, right=current)."),
     scale: z.number().int().min(1).max(32).optional(),
     includeImage: z.boolean().optional(),
   },
-  async ({ targetSpriteId, frame, scale, includeImage }) => {
+  async ({ targetSpriteId, frame, frames, compareSnapshot, scale, includeImage }) => {
     const res = await callBridge({
       method: "canvas.snapshot",
       targetSpriteId,
-      params: { frame, scale },
+      params: { frame, frames, compareSnapshot, scale },
     });
     const out = formatToolResult(res);
     if (includeImage && res.ok && res.result && typeof res.result === "object") {
@@ -178,23 +180,25 @@ server.tool(
 // 7. layer_manage
 server.tool(
   "layer_manage",
-  "List, create, rename, update (visibility/opacity/editable), or delete layers.",
+  "List, create (standard or Tilemap), rename, update (visibility/opacity/editable/blendMode), or delete layers.",
   {
     action: z.enum(["list", "create", "rename", "update", "delete"]),
     targetSpriteId: z.string().optional(),
     layer: z.string().optional(),
     name: z.string().optional(),
     newName: z.string().optional(),
+    tilemap: z.boolean().optional(),
+    blendMode: z.string().optional().describe("normal, multiply, screen, overlay, darken, lighten, addition, etc."),
     visible: z.boolean().optional(),
     editable: z.boolean().optional(),
     opacity: z.number().int().min(0).max(255).optional(),
   },
-  async ({ action, targetSpriteId, layer, name, newName, visible, editable, opacity }) =>
+  async ({ action, targetSpriteId, layer, name, newName, tilemap, blendMode, visible, editable, opacity }) =>
     formatToolResult(
       await callBridge({
         method: "layer.manage",
         targetSpriteId,
-        params: { action, layer, name, newName, visible, editable, opacity },
+        params: { action, layer, name, newName, tilemap, blendMode, visible, editable, opacity },
       })
     )
 );
@@ -202,9 +206,9 @@ server.tool(
 // 8. frame_manage
 server.tool(
   "frame_manage",
-  "List, add (empty or duplicate), set duration, delete frames, or add animation tags.",
+  "List, add (empty or duplicate), set duration, delete frames, add animation tags, or toggle onion skin.",
   {
-    action: z.enum(["list", "add", "set_duration", "delete", "add_tag"]),
+    action: z.enum(["list", "add", "set_duration", "delete", "add_tag", "onion_skin"]),
     targetSpriteId: z.string().optional(),
     count: z.number().int().min(1).max(100).optional(),
     duplicate: z.boolean().optional(),
@@ -213,13 +217,33 @@ server.tool(
     name: z.string().optional(),
     from: z.number().int().min(1).optional(),
     to: z.number().int().min(1).optional(),
+    enabled: z.boolean().optional(),
   },
-  async ({ action, targetSpriteId, count, duplicate, frame, durationMs, name, from, to }) =>
+  async ({ action, targetSpriteId, count, duplicate, frame, durationMs, name, from, to, enabled }) =>
     formatToolResult(
       await callBridge({
         method: "frame.manage",
         targetSpriteId,
-        params: { action, count, duplicate, frame, durationMs, name, from, to },
+        params: { action, count, duplicate, frame, durationMs, name, from, to, enabled },
+      })
+    )
+);
+
+// 9. snapshot_manage (on-demand disk semantic snapshots)
+server.tool(
+  "snapshot_manage",
+  "Save, list, restore, or delete named .aseprite disk snapshots in a pure ASCII temp dir (outside undo transactions). Use with canvas_snapshot(compareSnapshot=...) for Before/After diffs.",
+  {
+    action: z.enum(["save", "list", "restore", "delete"]),
+    targetSpriteId: z.string().optional(),
+    name: z.string().optional(),
+  },
+  async ({ action, targetSpriteId, name }) =>
+    formatToolResult(
+      await callBridge({
+        method: "snapshot.manage",
+        targetSpriteId,
+        params: { action, name },
       })
     )
 );
