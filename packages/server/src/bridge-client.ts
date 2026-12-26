@@ -7,10 +7,46 @@ import {
   type BridgeResponse,
   type SessionInfo,
 } from "@aseprite-ai-live-studio/shared";
+import { detectAsepriteExe } from "./cli/aseprite-cli.js";
 import { readSession } from "./session.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_TEXT_BYTES = 16 * 1024;
+let lastAutoLaunchAt = 0;
+
+async function tryAutoLaunchAseprite(session: SessionInfo): Promise<boolean> {
+  if (process.env.ASEPRITE_AUTO_LAUNCH === "0" || process.env.ASEPRITE_AUTO_LAUNCH === "false") {
+    return false;
+  }
+  // Avoid launch storms if extension isn't installed or user keeps closing Aseprite.
+  if (Date.now() - lastAutoLaunchAt < 60_000) return false;
+  const exe = detectAsepriteExe();
+  if (!exe) return false;
+
+  lastAutoLaunchAt = Date.now();
+  try {
+    const child = spawn(exe, [], { detached: true, stdio: "ignore" });
+    child.unref();
+  } catch {
+    return false;
+  }
+
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 300));
+    try {
+      const res = await fetch(`http://${session.wsHost}:${session.rpcPort}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { connectedInstances?: number };
+      if ((data.connectedInstances ?? 0) >= 1) return true;
+    } catch {
+      // keep waiting
+    }
+  }
+  return false;
+}
 
 function isReadOnly(method: BridgeMethod): boolean {
   return (
@@ -100,7 +136,16 @@ export async function callBridge(params: {
   };
 
   try {
-    return await attempt();
+    let result = await attempt();
+    if (
+      !result.ok &&
+      result.error?.code === "NO_ASEPRITE_CONNECTED" &&
+      params.method !== "export.sheet" &&
+      (await tryAutoLaunchAseprite(session))
+    ) {
+      result = await attempt();
+    }
+    return result;
   } catch (err) {
     if (isReadOnly(params.method)) {
       return await attempt();

@@ -3,6 +3,7 @@ import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { SERVER_VERSION } from "@aseprite-ai-live-studio/shared";
 import { callBridge, ensureBridgeDaemon, formatToolResult } from "./bridge-client.js";
 import { atomicCopyAndVerify, runHeadlessBatch } from "./cli/aseprite-cli.js";
 import { writeGodotSpriteFrames, writeUnityMeta } from "./cli/exporters.js";
@@ -10,7 +11,7 @@ import { getRuntimeDir } from "./session.js";
 
 const server = new McpServer({
   name: "aseprite-ai-live-studio",
-  version: "0.3.0",
+  version: SERVER_VERSION,
 });
 
 // 1. studio_status
